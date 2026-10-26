@@ -3,10 +3,13 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/api_client.dart';
+import 'map_picker_page.dart';
 
 class PengajuanScreen extends StatefulWidget {
   const PengajuanScreen({super.key});
@@ -26,6 +29,7 @@ class _PengajuanScreenState extends State<PengajuanScreen> {
   final _rtController = TextEditingController();
   final _rwController = TextEditingController();
   final _koordinatController = TextEditingController();
+  LatLng? _pinnedLocation;
 
   final ImagePicker _picker = ImagePicker();
   XFile? _ktpImageFile;
@@ -215,11 +219,61 @@ class _PengajuanScreenState extends State<PengajuanScreen> {
     );
   }
 
+  Future<void> _openMapPicker() async {
+    LatLng initialPoint = _pinnedLocation ?? const LatLng(-6.804825, 110.840660);
+    if (_koordinatController.text.isNotEmpty) {
+      final parts = _koordinatController.text.split(RegExp(r'[, ]+'));
+      if (parts.length >= 2) {
+        final lat = double.tryParse(parts[0]);
+        final lng = double.tryParse(parts[1]);
+        if (lat != null && lng != null) {
+          initialPoint = LatLng(lat, lng);
+        }
+      }
+    }
+
+    final picked = await Navigator.push<LatLng>(
+      context,
+      MaterialPageRoute(
+        builder: (context) => MapPickerPage(initialLocation: initialPoint),
+      ),
+    );
+
+    if (picked != null) {
+      setState(() {
+        _pinnedLocation = picked;
+        _koordinatController.text =
+            "${picked.latitude.toStringAsFixed(6)}, ${picked.longitude.toStringAsFixed(6)}";
+      });
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('✓ Titik lokasi berhasil di-pin dari peta!'),
+          backgroundColor: Color(0xFF059669),
+          duration: Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+
   Future<void> _pasteCoordinateFromClipboard() async {
     final data = await Clipboard.getData('text/plain');
     if (data != null && data.text != null && data.text!.isNotEmpty) {
+      final text = data.text!.trim();
+      final parts = text.split(RegExp(r'[, ]+'));
+      LatLng? newPoint;
+      if (parts.length >= 2) {
+        final lat = double.tryParse(parts[0]);
+        final lng = double.tryParse(parts[1]);
+        if (lat != null && lng != null) {
+          newPoint = LatLng(lat, lng);
+        }
+      }
       setState(() {
-        _koordinatController.text = data.text!.trim();
+        _koordinatController.text = text;
+        if (newPoint != null) {
+          _pinnedLocation = newPoint;
+        }
       });
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -801,12 +855,154 @@ class _PengajuanScreenState extends State<PengajuanScreen> {
                         ),
                         const SizedBox(height: 16),
 
-                        // SINGLE COMBINED COORDINATE INPUT
+                        // PIN MAPS FEATURE
+                        const SizedBox(height: 16),
+                        Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF8FAFC),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: const Color(0xFFCBD5E1)),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Row(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.all(6),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFDC2626).withValues(alpha: 0.1),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: const Icon(Icons.location_on, color: Color(0xFFDC2626), size: 20),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  const Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'Titik Pin Peta (Lokasi Objek)*',
+                                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: Color(0xFF1E293B)),
+                                        ),
+                                        Text(
+                                          'Tandai titik rumah / toko langsung di peta Kudus',
+                                          style: TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+                              if (_pinnedLocation != null) ...[
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(10),
+                                  child: SizedBox(
+                                    height: 140,
+                                    child: FlutterMap(
+                                      options: MapOptions(
+                                        initialCenter: _pinnedLocation!,
+                                        initialZoom: 15.0,
+                                        interactionOptions: const InteractionOptions(
+                                          flags: InteractiveFlag.none,
+                                        ),
+                                      ),
+                                      children: [
+                                        TileLayer(
+                                          urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                                          userAgentPackageName: 'com.kudus.retribusikudusapp',
+                                        ),
+                                        MarkerLayer(
+                                          markers: [
+                                            Marker(
+                                              point: _pinnedLocation!,
+                                              width: 40,
+                                              height: 40,
+                                              alignment: Alignment.topCenter,
+                                              child: const Icon(
+                                                Icons.location_pin,
+                                                color: Color(0xFFDC2626),
+                                                size: 38,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFECFDF5),
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(color: const Color(0xFFA7F3D0)),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      const Icon(Icons.check_circle, color: Color(0xFF059669), size: 16),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          'Pin Lokasi: ${_pinnedLocation!.latitude.toStringAsFixed(6)}, ${_pinnedLocation!.longitude.toStringAsFixed(6)}',
+                                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF065F46)),
+                                        ),
+                                      ),
+                                      InkWell(
+                                        onTap: () {
+                                          setState(() {
+                                            _pinnedLocation = null;
+                                            _koordinatController.clear();
+                                          });
+                                        },
+                                        child: const Icon(Icons.close, size: 16, color: Colors.grey),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                              ],
+                              ElevatedButton.icon(
+                                onPressed: _openMapPicker,
+                                icon: const Icon(Icons.map_outlined, size: 18),
+                                label: Text(
+                                  _pinnedLocation == null ? 'PILIH TITIK DI PETA (PIN MAPS)' : 'UBAH TITIK PIN LOKASI',
+                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                                ),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF059669),
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(vertical: 12),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                  elevation: 1,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+
+                        // MANUAL COORDINATE INPUT / PASTE
                         TextField(
                           controller: _koordinatController,
                           keyboardType: TextInputType.text,
+                          onChanged: (val) {
+                            final parts = val.split(RegExp(r'[, ]+'));
+                            if (parts.length >= 2) {
+                              final lat = double.tryParse(parts[0]);
+                              final lng = double.tryParse(parts[1]);
+                              if (lat != null && lng != null) {
+                                setState(() {
+                                  _pinnedLocation = LatLng(lat, lng);
+                                });
+                              }
+                            }
+                          },
                           decoration: InputDecoration(
-                            labelText: 'Titik Koordinat Maps*',
+                            labelText: 'Titik Koordinat Latitude & Longitude*',
                             hintText: 'Contoh: -6.804825, 110.840660',
                             prefixIcon: const Icon(Icons.pin_drop, color: Color(0xFFDC2626)),
                             suffixIcon: IconButton(
@@ -814,7 +1010,7 @@ class _PengajuanScreenState extends State<PengajuanScreen> {
                               tooltip: 'Tempel dari Clipboard',
                               onPressed: _pasteCoordinateFromClipboard,
                             ),
-                            helperText: 'Cukup salin & tempel titik koordinat dari Google Maps',
+                            helperText: 'Koordinat otomatis terisi saat memilih di peta (atau tempel dari Google Maps)',
                             helperMaxLines: 2,
                             helperStyle: const TextStyle(color: Color(0xFF64748B), fontSize: 11.5),
                             border: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(10))),
