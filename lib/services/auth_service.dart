@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../core/api_client.dart';
+import 'fcm_service.dart';
 
 class AuthService {
   static Future<Map<String, dynamic>> login(
@@ -22,6 +23,9 @@ class AuthService {
         await prefs.setString('token', data['data']['token']);
         await prefs.setString('role', data['data']['user']['role']);
         await prefs.setString('nama', data['data']['user']['nama_lengkap']);
+
+        // Sinkronisasi token FCM ke server
+        FcmService.syncTokenWithBackend();
 
         return {'success': true, 'role': data['data']['user']['role']};
       } else {

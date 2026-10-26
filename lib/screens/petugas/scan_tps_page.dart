@@ -22,8 +22,50 @@ class _ScanTpsPageState extends State<ScanTpsPage> {
 
   bool _isProcessing = false;
   bool _isTorchOn = false;
+  List<Map<String, dynamic>> _dynamicWargaList = [];
+  bool _isLoadingDynamicWarga = false;
 
-  // Daftar warga/pelanggan Kudus untuk simulasi scanner (Demo Mode / Emulator)
+  @override
+  void initState() {
+    super.initState();
+    _fetchDynamicWargaList();
+  }
+
+  Future<void> _fetchDynamicWargaList() async {
+    if (!mounted) return;
+    setState(() => _isLoadingDynamicWarga = true);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final token = prefs.getString('token');
+      final url = Uri.parse('${ApiClient.baseUrl}/petugas/rute-warga');
+      final response = await http.get(
+        url,
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          if (token != null) 'Authorization': 'Bearer $token',
+        },
+      ).timeout(const Duration(seconds: 8));
+
+      if (response.statusCode == 200) {
+        final body = json.decode(response.body);
+        if (body['success'] == true && body['data'] is List) {
+          if (mounted) {
+            setState(() {
+              _dynamicWargaList = List<Map<String, dynamic>>.from(body['data']);
+              _isLoadingDynamicWarga = false;
+            });
+            return;
+          }
+        }
+      }
+    } catch (_) {}
+    if (mounted) {
+      setState(() => _isLoadingDynamicWarga = false);
+    }
+  }
+
+  // Daftar cadangan/fallback warga Kudus untuk simulasi scanner (Demo Mode / Emulator)
   final List<Map<String, String>> _demoWargaList = [
     {
       'qr': 'QR-WR-001',
@@ -109,8 +151,55 @@ class _ScanTpsPageState extends State<ScanTpsPage> {
           // QR milik stiker tempat sampah / tong sampah warga
           final wargaData = resData['data']?['warga'] as Map<String, dynamic>?;
           final tpsData = resData['data']?['tps'] as Map<String, dynamic>?;
+          final peringatan = resData['data']?['peringatan_siklus'] as String?;
 
           if (wargaData != null) {
+            if (peringatan != null) {
+              final proceed = await showDialog<bool>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  title: const Row(
+                    children: [
+                      Icon(Icons.info_outline, color: Color(0xFFD97706)),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Sampah Sudah Diambil',
+                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                    ],
+                  ),
+                  content: Text(
+                    peringatan,
+                    style: const TextStyle(fontSize: 13, height: 1.4),
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(ctx, false),
+                      child: const Text('Batal'),
+                    ),
+                    ElevatedButton(
+                      onPressed: () => Navigator.pop(ctx, true),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF059669),
+                        foregroundColor: Colors.white,
+                      ),
+                      child: const Text('Tetap Catat'),
+                    ),
+                  ],
+                ),
+              );
+
+              if (proceed != true) {
+                if (mounted) setState(() => _isProcessing = false);
+                return;
+              }
+            }
+
+            if (!mounted) return;
+
             final result = await Navigator.push(
               context,
               MaterialPageRoute(
@@ -184,101 +273,178 @@ class _ScanTpsPageState extends State<ScanTpsPage> {
   }
 
   void _showDemoQrSelector() {
+    if (_dynamicWargaList.isEmpty && !_isLoadingDynamicWarga) {
+      _fetchDynamicWargaList();
+    }
+
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (ctx) => DraggableScrollableSheet(
-        initialChildSize: 0.6,
-        minChildSize: 0.4,
-        maxChildSize: 0.85,
-        expand: false,
-        builder: (_, scrollController) => Column(
-          children: [
-            Container(
-              margin: const EdgeInsets.symmetric(vertical: 10),
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: Colors.grey[300],
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
-              child: Row(
-                children: [
-                  Icon(Icons.qr_code_2, color: Color(0xFF059669)),
-                  SizedBox(width: 8),
-                  Text(
-                    'Simulasi Scan QR Stiker Warga (Demo)',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFF0F172A),
+      builder: (ctx) => StatefulBuilder(
+        builder: (modalContext, setModalState) {
+          final items = _dynamicWargaList.isNotEmpty ? _dynamicWargaList : _demoWargaList;
+          return DraggableScrollableSheet(
+            initialChildSize: 0.65,
+            minChildSize: 0.4,
+            maxChildSize: 0.9,
+            expand: false,
+            builder: (_, scrollController) => Column(
+              children: [
+                Container(
+                  margin: const EdgeInsets.symmetric(vertical: 10),
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.grey[300],
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.qr_code_2, color: Color(0xFF059669)),
+                      const SizedBox(width: 8),
+                      const Expanded(
+                        child: Text(
+                          'Simulasi Scan QR Stiker Warga',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF0F172A),
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        icon: _isLoadingDynamicWarga
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF059669)),
+                              )
+                            : const Icon(Icons.refresh, size: 20, color: Color(0xFF059669)),
+                        tooltip: 'Muat ulang data warga',
+                        onPressed: _isLoadingDynamicWarga
+                            ? null
+                            : () async {
+                                setModalState(() {});
+                                await _fetchDynamicWargaList();
+                                setModalState(() {});
+                              },
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16.0),
+                  child: Text(
+                    _dynamicWargaList.isNotEmpty
+                        ? 'Daftar (${_dynamicWargaList.length} warga aktif). Tap salah satu untuk mensimulasikan scan stiker QR di tong sampah:'
+                        : 'Pilih salah satu warga untuk mensimulasikan pemindaian QR stiker:',
+                    style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                  ),
+                ),
+                const Divider(),
+                if (_isLoadingDynamicWarga && _dynamicWargaList.isEmpty)
+                  const Expanded(
+                    child: Center(
+                      child: CircularProgressIndicator(color: Color(0xFF059669)),
+                    ),
+                  )
+                else
+                  Expanded(
+                    child: ListView.separated(
+                      controller: scrollController,
+                      itemCount: items.length,
+                      separatorBuilder: (_, _) => const Divider(height: 1),
+                      itemBuilder: (context, index) {
+                        final rawItem = items[index];
+                        final qr = (rawItem['qr_code'] ?? rawItem['qr'])?.toString() ?? '';
+                        final nama = (rawItem['nama_lengkap'] ?? rawItem['nama'])?.toString() ?? 'Warga';
+                        final kode = rawItem['kode']?.toString() ?? '';
+                        final label = rawItem['label']?.toString();
+                        final alamatList = [
+                          rawItem['alamat'],
+                          rawItem['desa'] != null ? 'Desa ${rawItem['desa']}' : null,
+                          rawItem['kecamatan']
+                        ].where((s) => s != null && s.toString().trim().isNotEmpty).toList();
+                        final alamat = alamatList.join(', ');
+
+                        return ListTile(
+                          leading: Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFECFDF5),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Icon(
+                              Icons.home_outlined,
+                              color: Color(0xFF059669),
+                            ),
+                          ),
+                          title: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  nama,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                              ),
+                              if (label != null)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFF1F5F9),
+                                    borderRadius: BorderRadius.circular(4),
+                                    border: Border.all(color: const Color(0xFFCBD5E1)),
+                                  ),
+                                  child: Text(
+                                    label,
+                                    style: const TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w600,
+                                      color: Color(0xFF475569),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          subtitle: Text(
+                            [
+                              if (kode.isNotEmpty) kode,
+                              if (alamat.isNotEmpty) alamat,
+                              qr,
+                            ].join(' • '),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFF64748B),
+                            ),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          trailing: const Icon(
+                            Icons.arrow_forward_ios,
+                            size: 14,
+                            color: Color(0xFF94A3B8),
+                          ),
+                          onTap: () {
+                            Navigator.pop(ctx);
+                            _processQrCode(qr);
+                          },
+                        );
+                      },
                     ),
                   ),
-                ],
-              ),
+              ],
             ),
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 16.0),
-              child: Text(
-                'Pilih salah satu warga/pelanggan untuk mensimulasikan pemindaian QR stiker di tong sampah / dinding rumah:',
-                style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
-              ),
-            ),
-            const Divider(),
-            Expanded(
-              child: ListView.separated(
-                controller: scrollController,
-                itemCount: _demoWargaList.length,
-                separatorBuilder: (_, _) => const Divider(height: 1),
-                itemBuilder: (context, index) {
-                  final warga = _demoWargaList[index];
-                  return ListTile(
-                    leading: Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFECFDF5),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Icon(
-                        Icons.home_outlined,
-                        color: Color(0xFF059669),
-                      ),
-                    ),
-                    title: Text(
-                      warga['nama']!,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 14,
-                      ),
-                    ),
-                    subtitle: Text(
-                      '${warga['kode']} • ${warga['qr']}',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: Color(0xFF64748B),
-                      ),
-                    ),
-                    trailing: const Icon(
-                      Icons.arrow_forward_ios,
-                      size: 14,
-                      color: Color(0xFF94A3B8),
-                    ),
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      _processQrCode(warga['qr']!);
-                    },
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }

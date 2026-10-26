@@ -95,6 +95,10 @@ class _CatatPengambilanPageState extends State<CatatPengambilanPage> {
       if (widget.warga != null) {
         request.fields['wajib_retribusi_id'] =
             widget.warga!['id'].toString();
+        final tpsId = widget.tps['id'] ?? widget.warga!['tps_id'];
+        if (tpsId != null) {
+          request.fields['tps_id'] = tpsId.toString();
+        }
       } else {
         request.fields['tps_id'] = widget.tps['id'].toString();
       }

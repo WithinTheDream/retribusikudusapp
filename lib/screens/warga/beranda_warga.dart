@@ -8,6 +8,7 @@ import '../../utils/formatters.dart';
 import '../profile/help_center_page.dart';
 import '../profile/status_pengajuan_page.dart';
 import 'pengajuan_screen.dart';
+import 'dashboard_warga.dart';
 
 class BerandaWarga extends StatefulWidget {
   final Function(int)? onNavigateTab;
@@ -158,6 +159,8 @@ class _BerandaWargaState extends State<BerandaWarga> {
     final sisaTagihan = _dashboardData['sisa_tagihan'] as List<dynamic>? ?? [];
     final totalSisa = _dashboardData['total_sisa_tagihan'] ?? 0;
     final profil = _dashboardData['profil'];
+    final statusPengambilan =
+        _dashboardData['status_pengambilan'] as Map<String, dynamic>?;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAF9),
@@ -182,7 +185,13 @@ class _BerandaWargaState extends State<BerandaWarga> {
 
                 // Hero Banner Slideshow
                 _buildBannerSlider(),
-                const SizedBox(height: 22),
+                const SizedBox(height: 18),
+
+                // Live Waste Cycle Status Card
+                if (statusPengambilan != null) ...[
+                  _buildWasteCycleStatusCard(statusPengambilan),
+                  const SizedBox(height: 18),
+                ],
 
                 // Quick Access Grid
                 const Text(
@@ -207,6 +216,160 @@ class _BerandaWargaState extends State<BerandaWarga> {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildWasteCycleStatusCard(Map<String, dynamic> statusSiklus) {
+    final status = statusSiklus['status']?.toString() ?? 'menunggu';
+    final label = statusSiklus['label']?.toString() ?? 'Status Sampah';
+    final pesan = statusSiklus['pesan']?.toString() ?? '';
+    final terakhirDiambilTeks = statusSiklus['terakhir_diambil_teks']?.toString();
+    final sisaHari = (statusSiklus['sisa_hari'] ?? 0) as int;
+    final sisaMenit = (statusSiklus['sisa_menit'] ?? 0) as int;
+    final progres = ((statusSiklus['progres_persen'] ?? 0) as num).toDouble();
+
+    Color primaryColor;
+    Color bgColor;
+    Color borderColor;
+    IconData icon;
+
+    switch (status) {
+      case 'sudah_diambil':
+        primaryColor = const Color(0xFF059669);
+        bgColor = const Color(0xFFECFDF5);
+        borderColor = const Color(0xFFA7F3D0);
+        icon = Icons.check_circle_rounded;
+        break;
+      case 'terlambat':
+        primaryColor = const Color(0xFFDC2626);
+        bgColor = const Color(0xFFFEF2F2);
+        borderColor = const Color(0xFFFECACA);
+        icon = Icons.warning_amber_rounded;
+        break;
+      case 'menunggu':
+        primaryColor = const Color(0xFFD97706);
+        bgColor = const Color(0xFFFFFBEB);
+        borderColor = const Color(0xFFFDE68A);
+        icon = Icons.schedule_rounded;
+        break;
+      case 'belum_pernah':
+      default:
+        primaryColor = const Color(0xFF4F46E5);
+        bgColor = const Color(0xFFEEF2FF);
+        borderColor = const Color(0xFFC7D2FE);
+        icon = Icons.inventory_2_outlined;
+        break;
+    }
+
+    final sisaWaktuTeks = sisaHari > 0 ? '$sisaHari hari lagi' : '$sisaMenit mnt lagi';
+
+    return InkWell(
+      onTap: () {
+        if (widget.onNavigateTab != null) {
+          widget.onNavigateTab!(1);
+        } else {
+          Navigator.push(
+            context,
+            MaterialPageRoute(builder: (context) => const DashboardWarga()),
+          );
+        }
+      },
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: bgColor,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: borderColor, width: 1.2),
+          boxShadow: [
+            BoxShadow(
+              color: primaryColor.withValues(alpha: 0.05),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(7),
+                  decoration: BoxDecoration(
+                    color: primaryColor,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(icon, color: Colors.white, size: 16),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'STATUS PENGANGKUTAN SAMPAH',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                          color: primaryColor.withValues(alpha: 0.8),
+                          letterSpacing: 0.5,
+                        ),
+                      ),
+                      Text(
+                        label,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                          color: primaryColor,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(Icons.chevron_right, color: primaryColor, size: 20),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              pesan,
+              style: TextStyle(
+                fontSize: 12,
+                color: primaryColor.withValues(alpha: 0.9),
+                height: 1.3,
+              ),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            if (status == 'sudah_diambil') ...[
+              const SizedBox(height: 10),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(
+                  value: (progres / 100).clamp(0.0, 1.0),
+                  minHeight: 6,
+                  backgroundColor: primaryColor.withValues(alpha: 0.15),
+                  valueColor: AlwaysStoppedAnimation<Color>(primaryColor),
+                ),
+              ),
+              const SizedBox(height: 5),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Terakhir: ${terakhirDiambilTeks ?? '-'}',
+                    style: TextStyle(fontSize: 10, color: primaryColor.withValues(alpha: 0.7)),
+                  ),
+                  Text(
+                    'Berikutnya: $sisaWaktuTeks',
+                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: primaryColor),
+                  ),
+                ],
+              ),
+            ],
+          ],
         ),
       ),
     );

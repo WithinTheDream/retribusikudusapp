@@ -58,8 +58,17 @@ class _ProfilePageState extends State<ProfilePage> {
             setState(() {
               if (profil != null) {
                 _hasWajibRetribusiProfile = true;
-                _isWajibRetribusiActive = (profil['status_aktif'] == true || profil['status_aktif'] == 1);
-                _email = profil['user']?['email'] ?? '';
+                _isWajibRetribusiActive = (profil['status_aktif'] == true ||
+                    profil['status_aktif'] == 1 ||
+                    profil['status_aktif'].toString() == '1');
+                if (profil['nama_lengkap'] != null &&
+                    (profil['nama_lengkap'] as String).isNotEmpty) {
+                  _nama = profil['nama_lengkap'];
+                }
+                if (profil['user']?['email'] != null &&
+                    (profil['user']!['email'] as String).isNotEmpty) {
+                  _email = profil['user']!['email'];
+                }
               } else {
                 _hasWajibRetribusiProfile = false;
                 _isWajibRetribusiActive = false;
@@ -103,11 +112,25 @@ class _ProfilePageState extends State<ProfilePage> {
         title: const Text('Profil Saya', style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
         backgroundColor: Colors.white,
         elevation: 0.5,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.refresh, color: Color(0xFF0F172A)),
+            tooltip: 'Segarkan Status',
+            onPressed: () {
+              setState(() => _isLoadingStatus = true);
+              _loadProfile();
+            },
+          ),
+        ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16.0),
-        children: [
-          // Header Card Identitas & Status
+      body: RefreshIndicator(
+        onRefresh: _loadProfile,
+        color: const Color(0xFF059669),
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.all(16.0),
+          children: [
+            // Header Card Identitas & Status
           Card(
             elevation: 2,
             shape: RoundedRectangleBorder(
@@ -396,6 +419,7 @@ class _ProfilePageState extends State<ProfilePage> {
           const SizedBox(height: 16),
         ],
       ),
-    );
-  }
+    ),
+  );
+}
 }

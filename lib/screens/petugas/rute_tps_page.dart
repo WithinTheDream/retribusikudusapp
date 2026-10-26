@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/api_client.dart';
 import 'catat_pengambilan_page.dart';
 import 'scan_tps_page.dart';
+import 'rute_warga_page.dart';
 
 class RuteTpsPage extends StatefulWidget {
   const RuteTpsPage({super.key});
@@ -261,6 +262,44 @@ class _RuteTpsPageState extends State<RuteTpsPage> {
                   'Warga Terdaftar',
                   '${tps['total_warga'] ?? 0} Objek Wajib Retribusi',
                 ),
+                InkWell(
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => RuteWargaPage(tps: tps),
+                      ),
+                    );
+                  },
+                  borderRadius: BorderRadius.circular(10),
+                  child: Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF0FDF4),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFFBBF7D0)),
+                    ),
+                    child: const Row(
+                      children: [
+                        Icon(Icons.people_alt_outlined, color: Color(0xFF16A34A), size: 18),
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Buka Rute & Status Rumah Warga',
+                            style: TextStyle(
+                              color: Color(0xFF15803D),
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                        Icon(Icons.chevron_right, color: Color(0xFF16A34A), size: 18),
+                      ],
+                    ),
+                  ),
+                ),
                 _buildInfoRow(
                   Icons.qr_code_2,
                   'Kode QR Stiker',
@@ -426,6 +465,17 @@ class _RuteTpsPageState extends State<RuteTpsPage> {
         backgroundColor: Colors.white,
         elevation: 0.5,
         actions: [
+          // Rute Seluruh Warga
+          IconButton(
+            icon: const Icon(Icons.people_alt_outlined, color: Color(0xFF059669)),
+            tooltip: 'Rute Rumah Warga',
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (context) => const RuteWargaPage()),
+              );
+            },
+          ),
           // Toggle View Peta vs List
           IconButton(
             icon: Icon(
@@ -808,7 +858,45 @@ class _RuteTpsPageState extends State<RuteTpsPage> {
                         ],
                       ],
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 10),
+                    // Tombol Rute Rumah Warga
+                    InkWell(
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) => RuteWargaPage(tps: tps),
+                          ),
+                        );
+                      },
+                      borderRadius: BorderRadius.circular(8),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF0FDF4),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: const Color(0xFFBBF7D0)),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.people_alt_outlined, color: Color(0xFF16A34A), size: 16),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                'Rute Rumah Warga (${tps['total_warga'] ?? 0} Objek)',
+                                style: const TextStyle(
+                                  color: Color(0xFF15803D),
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                            const Icon(Icons.arrow_forward_ios_rounded, color: Color(0xFF16A34A), size: 12),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
                     // Tombol Aksi Cepat
                     Row(
                       children: [

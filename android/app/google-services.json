@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "261873088328",
+    "project_id": "retribusi-kudus",
+    "storage_bucket": "retribusi-kudus.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:261873088328:android:9fa37fee4084136717257d",
+        "android_client_info": {
+          "package_name": "com.diskominfo.retribusi"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC5fC9l5nRGkRYpAYfBfP2ApTmlZB2QvMU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

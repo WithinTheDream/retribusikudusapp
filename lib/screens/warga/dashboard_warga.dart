@@ -114,6 +114,8 @@ class _DashboardWargaState extends State<DashboardWarga> {
     final riwayatPengambilan =
         (dashboardData['riwayat_pengambilan'] as List<dynamic>?) ?? [];
     final wargaQrCode = dashboardData['warga_qr_code']?.toString();
+    final statusPengambilan =
+        dashboardData['status_pengambilan'] as Map<String, dynamic>?;
     final rumahDiambilHariIni = dashboardData['rumah_diambil_hari_ini'] == true;
     final pengambilanRumahHariIni =
         dashboardData['pengambilan_rumah_hari_ini'] as Map<String, dynamic>?;
@@ -263,8 +265,11 @@ class _DashboardWargaState extends State<DashboardWarga> {
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.all(16.0),
           children: [
-            // 0. Status Pengambilan Sampah Rumah Hari Ini (Banner Prioritas)
-            if (rumahDiambilHariIni && pengambilanRumahHariIni != null) ...[
+            // 0. Status Siklus Pengambilan Sampah Rumah
+            if (statusPengambilan != null) ...[
+              _buildCycleStatusCard(statusPengambilan, infoTps),
+              const SizedBox(height: 16),
+            ] else if (rumahDiambilHariIni && pengambilanRumahHariIni != null) ...[
               _buildRumahCollectedTodayBanner(pengambilanRumahHariIni),
               const SizedBox(height: 16),
             ] else if (infoTps != null) ...[
@@ -958,6 +963,188 @@ class _DashboardWargaState extends State<DashboardWarga> {
           ),
         );
       },
+    );
+  }
+
+  // Banner Siklus Pengambilan Sampah (Cycle-Aware)
+  Widget _buildCycleStatusCard(
+    Map<String, dynamic> statusSiklus,
+    Map<String, dynamic>? infoTps,
+  ) {
+    final status = statusSiklus['status']?.toString() ?? 'menunggu';
+    final label = statusSiklus['label']?.toString() ?? 'Status Pengambilan';
+    final pesan = statusSiklus['pesan']?.toString() ?? '';
+    final terakhirDiambilTeks = statusSiklus['terakhir_diambil_teks']?.toString();
+    final jadwalBerikutnyaTeks = statusSiklus['jadwal_berikutnya_teks']?.toString();
+    final progres = ((statusSiklus['progres_persen'] ?? 0) as num).toDouble();
+    final sisaHari = (statusSiklus['sisa_hari'] ?? 0) as int;
+    final sisaMenit = (statusSiklus['sisa_menit'] ?? 0) as int;
+    final lastLog = statusSiklus['pengambilan_terakhir'] as Map<String, dynamic>?;
+
+    Color primaryColor;
+    Color bgColor;
+    Color borderColor;
+    IconData icon;
+
+    switch (status) {
+      case 'sudah_diambil':
+        primaryColor = const Color(0xFF059669);
+        bgColor = const Color(0xFFECFDF5);
+        borderColor = const Color(0xFFA7F3D0);
+        icon = Icons.check_circle_rounded;
+        break;
+      case 'terlambat':
+        primaryColor = const Color(0xFFDC2626);
+        bgColor = const Color(0xFFFEF2F2);
+        borderColor = const Color(0xFFFECACA);
+        icon = Icons.warning_amber_rounded;
+        break;
+      case 'menunggu':
+        primaryColor = const Color(0xFFD97706);
+        bgColor = const Color(0xFFFFFBEB);
+        borderColor = const Color(0xFFFDE68A);
+        icon = Icons.schedule_rounded;
+        break;
+      case 'belum_pernah':
+      default:
+        primaryColor = const Color(0xFF4F46E5);
+        bgColor = const Color(0xFFEEF2FF);
+        borderColor = const Color(0xFFC7D2FE);
+        icon = Icons.inventory_2_outlined;
+        break;
+    }
+
+    final sisaWaktuTeks = sisaHari > 0 ? '$sisaHari hari lagi' : '$sisaMenit menit lagi';
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: borderColor, width: 1.5),
+        boxShadow: [
+          BoxShadow(
+            color: primaryColor.withValues(alpha: 0.08),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: primaryColor,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, color: Colors.white, size: 20),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      style: TextStyle(
+                        color: primaryColor,
+                        fontSize: 14,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      pesan,
+                      style: TextStyle(
+                        color: primaryColor.withValues(alpha: 0.9),
+                        fontSize: 12,
+                        height: 1.35,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+
+          if (status == 'sudah_diambil') ...[
+            const SizedBox(height: 14),
+            // Progress Bar Siklus Penjemputan Berikutnya
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: LinearProgressIndicator(
+                value: (progres / 100).clamp(0.0, 1.0),
+                minHeight: 8,
+                backgroundColor: primaryColor.withValues(alpha: 0.15),
+                valueColor: AlwaysStoppedAnimation<Color>(primaryColor),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Diambil: ${terakhirDiambilTeks ?? '-'}',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: primaryColor.withValues(alpha: 0.8),
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                Text(
+                  jadwalBerikutnyaTeks != null
+                      ? 'Berikutnya: $jadwalBerikutnyaTeks ($sisaWaktuTeks)'
+                      : 'Berikutnya: $sisaWaktuTeks',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: primaryColor,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+          ] else if (terakhirDiambilTeks != null && status != 'belum_pernah') ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.7),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.history, size: 14, color: primaryColor),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Pengambilan terakhir: $terakhirDiambilTeks',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: primaryColor,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+
+          if (lastLog != null && (lastLog['volume_sampah'] != null || lastLog['nama_petugas'] != null)) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Petugas: ${lastLog['nama_petugas'] ?? 'Petugas PKPLH'}${lastLog['volume_sampah'] != null ? ' • Volume: ${lastLog['volume_sampah']}' : ''}',
+              style: TextStyle(
+                fontSize: 11,
+                color: primaryColor.withValues(alpha: 0.75),
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 
