@@ -8,6 +8,7 @@ import '../auth/login_screen.dart';
 import 'settings_page.dart';
 import 'help_center_page.dart';
 import 'status_pengajuan_page.dart';
+import '../../widgets/warga_qr_dialog.dart';
 
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
@@ -23,6 +24,7 @@ class _ProfilePageState extends State<ProfilePage> {
   bool _isWajibRetribusiActive = false;
   bool _hasWajibRetribusiProfile = false;
   bool _isLoadingStatus = true;
+  Map<String, dynamic>? _profilData;
 
   @override
   void initState() {
@@ -56,6 +58,7 @@ class _ProfilePageState extends State<ProfilePage> {
           final profil = data['data']?['profil'];
           if (mounted) {
             setState(() {
+              _profilData = profil;
               if (profil != null) {
                 _hasWajibRetribusiProfile = true;
                 _isWajibRetribusiActive = (profil['status_aktif'] == true ||
@@ -274,6 +277,50 @@ class _ProfilePageState extends State<ProfilePage> {
             child: Column(
               children: [
                 if (!isPetugas) ...[
+                  ListTile(
+                    leading: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: const BoxDecoration(
+                        color: Color(0xFFECFDF5),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(Icons.qr_code_2_rounded, color: Color(0xFF047857), size: 20),
+                    ),
+                    title: const Text(
+                      'Kartu Digital WR (QR Code)',
+                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: Color(0xFF1E293B)),
+                    ),
+                    subtitle: Text(
+                      _profilData?['kode_wajib_retribusi'] != null
+                          ? 'Kode: ${_profilData!['kode_wajib_retribusi']} • Tampilkan untuk scan'
+                          : 'Tampilkan QR Code resmi rumah Anda',
+                      style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                    ),
+                    trailing: const Icon(Icons.arrow_forward_ios, size: 14, color: Color(0xFF94A3B8)),
+                    onTap: () {
+                      final qr = _profilData?['qr_code']?.toString() ?? '';
+                      if (qr.isNotEmpty) {
+                        WargaQrDialog.show(
+                          context,
+                          qrData: qr,
+                          nama: _profilData?['nama_lengkap']?.toString() ?? _nama,
+                          kodeWr: _profilData?['kode_wajib_retribusi']?.toString() ?? '',
+                          alamat: _profilData?['alamat']?.toString(),
+                          desa: _profilData?['desa']?.toString(),
+                          rt: _profilData?['rt']?.toString(),
+                          rw: _profilData?['rw']?.toString(),
+                        );
+                      } else {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Akun Anda belum memiliki data Wajib Retribusi Aktif.'),
+                            backgroundColor: Color(0xFFDC2626),
+                          ),
+                        );
+                      }
+                    },
+                  ),
+                  const Divider(height: 1, indent: 60, endIndent: 16, color: Color(0xFFF1F5F9)),
                   ListTile(
                     leading: Container(
                       padding: const EdgeInsets.all(8),

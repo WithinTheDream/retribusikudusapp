@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/api_client.dart';
 import '../../utils/formatters.dart';
+import '../../utils/database_helper.dart';
 import 'detail_tagihan_petugas_page.dart';
 
 class DashboardPetugas extends StatefulWidget {
@@ -23,6 +24,7 @@ class _DashboardPetugasState extends State<DashboardPetugas> {
   String searchQuery = '';
   String selectedDesa = 'Semua Desa';
   List<String> availableDesas = ['Semua Desa'];
+  int pendingCount = 0;
 
   final TextEditingController _searchController = TextEditingController();
 
@@ -30,6 +32,41 @@ class _DashboardPetugasState extends State<DashboardPetugas> {
   void initState() {
     super.initState();
     fetchTagihan();
+    _checkPendingSync();
+  }
+
+  Future<void> _checkPendingSync() async {
+    final count = await DatabaseHelper().getPendingCount();
+    if (mounted) {
+      setState(() => pendingCount = count);
+    }
+  }
+
+  Future<void> _performSync() async {
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString('token');
+    if (token == null) return;
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Menyinkronkan transaksi offline ke server...'),
+        duration: Duration(seconds: 1),
+      ),
+    );
+
+    final synced = await DatabaseHelper().syncAllPending(token);
+    await _checkPendingSync();
+
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('✓ Berhasil menyinkronkan $synced transaksi offline.'),
+          backgroundColor: const Color(0xFF059669),
+        ),
+      );
+      fetchTagihan();
+    }
   }
 
   @override
@@ -39,6 +76,7 @@ class _DashboardPetugasState extends State<DashboardPetugas> {
   }
 
   Future<void> fetchTagihan() async {
+    _checkPendingSync();
     try {
       final prefs = await SharedPreferences.getInstance();
       final token = prefs.getString('token');
@@ -178,6 +216,30 @@ class _DashboardPetugasState extends State<DashboardPetugas> {
         backgroundColor: Colors.white,
         elevation: 0.5,
         actions: [
+          if (pendingCount > 0)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+              child: TextButton.icon(
+                onPressed: _performSync,
+                icon: const Icon(Icons.cloud_upload_rounded, color: Color(0xFFD97706), size: 16),
+                label: Text(
+                  '$pendingCount Pending',
+                  style: const TextStyle(
+                    color: Color(0xFFB45309),
+                    fontWeight: FontWeight.bold,
+                    fontSize: 11,
+                  ),
+                ),
+                style: TextButton.styleFrom(
+                  backgroundColor: const Color(0xFFFEF3C7),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(20),
+                    side: const BorderSide(color: Color(0xFFFDE68A)),
+                  ),
+                ),
+              ),
+            ),
           IconButton(
             icon: const Icon(Icons.refresh, color: Color(0xFF059669)),
             tooltip: 'Segarkan',

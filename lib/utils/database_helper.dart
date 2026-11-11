@@ -50,6 +50,18 @@ class DatabaseHelper {
     return await db.query('pembayaran_pending', where: 'is_synced = ?', whereArgs: [0]);
   }
 
+  Future<int> getPendingCount() async {
+    try {
+      final db = await database;
+      final count = Sqflite.firstIntValue(
+        await db.rawQuery('SELECT COUNT(*) FROM pembayaran_pending WHERE is_synced = 0'),
+      );
+      return count ?? 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
   Future<int> markAsSynced(int id) async {
     final db = await database;
     return await db.update('pembayaran_pending', {'is_synced': 1}, where: 'id = ?', whereArgs: [id]);

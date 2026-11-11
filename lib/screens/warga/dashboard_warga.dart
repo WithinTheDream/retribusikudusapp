@@ -7,6 +7,7 @@ import 'pengajuan_screen.dart';
 import 'detail_tps_warga_page.dart';
 import '../../core/api_client.dart';
 import '../../utils/formatters.dart';
+import '../../widgets/shimmer_loading.dart';
 
 class DashboardWarga extends StatefulWidget {
   const DashboardWarga({super.key});
@@ -100,9 +101,7 @@ class _DashboardWargaState extends State<DashboardWarga> {
           backgroundColor: Colors.white,
           elevation: 0,
         ),
-        body: const Center(
-          child: CircularProgressIndicator(color: Color(0xFF059669)),
-        ),
+        body: const TagihanListSkeleton(),
       );
     }
 

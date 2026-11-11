@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/api_client.dart';
 import 'catat_pengambilan_page.dart';
 import 'scan_tps_page.dart';
+import '../../widgets/warga_qr_dialog.dart';
 
 class RuteWargaPage extends StatefulWidget {
   final Map<String, dynamic>? tps;
@@ -325,15 +326,35 @@ class _RuteWargaPageState extends State<RuteWargaPage> {
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
-              children: ['Semua', 'Perlu Diambil', 'Sudah Diambil', 'Terlambat'].map((f) {
-                final isSel = _selectedFilter == f;
+              children: [
+                {'key': 'Semua', 'label': 'Semua (${_wargaList.length})'},
+                {
+                  'key': 'Perlu Diambil',
+                  'label':
+                      'Perlu Diambil (${_wargaList.where((w) { final st = w['status']?.toString() ?? ''; return st == 'terlambat' || st == 'menunggu' || st == 'belum_pernah'; }).length})'
+                },
+                {
+                  'key': 'Sudah Diambil',
+                  'label':
+                      'Sudah Diambil (${_wargaList.where((w) => w['status'] == 'sudah_diambil').length})'
+                },
+                if (_wargaList.any((w) => w['status'] == 'terlambat'))
+                  {
+                    'key': 'Terlambat',
+                    'label':
+                        'Terlambat (${_wargaList.where((w) => w['status'] == 'terlambat').length})'
+                  },
+              ].map((item) {
+                final key = item['key']!;
+                final label = item['label']!;
+                final isSel = _selectedFilter == key;
                 return Padding(
                   padding: const EdgeInsets.only(right: 6),
                   child: FilterChip(
-                    label: Text(f),
+                    label: Text(label),
                     labelStyle: TextStyle(
                       fontSize: 11,
-                      fontWeight: isSel ? FontWeight.bold : FontWeight.normal,
+                      fontWeight: isSel ? FontWeight.bold : FontWeight.w500,
                       color: isSel ? Colors.white : const Color(0xFF475569),
                     ),
                     selected: isSel,
@@ -343,7 +364,7 @@ class _RuteWargaPageState extends State<RuteWargaPage> {
                     padding: const EdgeInsets.symmetric(horizontal: 4),
                     onSelected: (_) {
                       setState(() {
-                        _selectedFilter = f;
+                        _selectedFilter = key;
                         _applyFilters();
                       });
                     },
@@ -609,58 +630,15 @@ class _RuteWargaPageState extends State<RuteWargaPage> {
     final nama = warga['nama_lengkap']?.toString() ?? 'Warga';
     final kode = warga['kode']?.toString() ?? '';
 
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Text(
-          nama,
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-          textAlign: TextAlign.center,
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              'Kode: $kode',
-              style: const TextStyle(color: Color(0xFF64748B), fontSize: 13),
-            ),
-            const SizedBox(height: 16),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: Image.network(
-                'https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${Uri.encodeComponent(qrCode)}',
-                width: 180,
-                height: 180,
-                loadingBuilder: (_, child, progress) {
-                  if (progress == null) return child;
-                  return const SizedBox(
-                    width: 180,
-                    height: 180,
-                    child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
-                  );
-                },
-                errorBuilder: (_, _, _) => const Icon(Icons.qr_code, size: 80, color: Colors.grey),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              qrCode,
-              style: const TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 13,
-                color: Color(0xFF059669),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Tutup'),
-          ),
-        ],
-      ),
+    WargaQrDialog.show(
+      context,
+      qrData: qrCode,
+      nama: nama,
+      kodeWr: kode,
+      alamat: warga['alamat']?.toString(),
+      desa: warga['desa']?.toString(),
+      rt: warga['rt']?.toString(),
+      rw: warga['rw']?.toString(),
     );
   }
 }

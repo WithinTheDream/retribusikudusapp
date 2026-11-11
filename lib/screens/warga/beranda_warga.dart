@@ -8,7 +8,9 @@ import '../../utils/formatters.dart';
 import '../profile/help_center_page.dart';
 import '../profile/status_pengajuan_page.dart';
 import 'pengajuan_screen.dart';
-import 'dashboard_warga.dart';
+import '../../widgets/warga_qr_dialog.dart';
+import '../../widgets/pengambilan_detail_sheet.dart';
+import '../../widgets/shimmer_loading.dart';
 
 class BerandaWarga extends StatefulWidget {
   final Function(int)? onNavigateTab;
@@ -156,6 +158,13 @@ class _BerandaWargaState extends State<BerandaWarga> {
 
   @override
   Widget build(BuildContext context) {
+    if (_isLoading) {
+      return const Scaffold(
+        backgroundColor: Color(0xFFF8FAF9),
+        body: SafeArea(child: BerandaSkeleton()),
+      );
+    }
+
     final sisaTagihan = _dashboardData['sisa_tagihan'] as List<dynamic>? ?? [];
     final totalSisa = _dashboardData['total_sisa_tagihan'] ?? 0;
     final profil = _dashboardData['profil'];
@@ -267,14 +276,11 @@ class _BerandaWargaState extends State<BerandaWarga> {
 
     return InkWell(
       onTap: () {
-        if (widget.onNavigateTab != null) {
-          widget.onNavigateTab!(1);
-        } else {
-          Navigator.push(
-            context,
-            MaterialPageRoute(builder: (context) => const DashboardWarga()),
-          );
-        }
+        PengambilanDetailSheet.show(
+          context,
+          statusSiklus: statusSiklus,
+          riwayat: (_dashboardData['riwayat_pengambilan'] as List<dynamic>?) ?? [],
+        );
       },
       borderRadius: BorderRadius.circular(16),
       child: Container(
@@ -423,6 +429,50 @@ class _BerandaWargaState extends State<BerandaWarga> {
                 overflow: TextOverflow.ellipsis,
               ),
             ],
+          ),
+        ),
+        Container(
+          margin: const EdgeInsets.only(right: 8),
+          decoration: BoxDecoration(
+            color: const Color(0xFFECFDF5),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: const Color(0xFFA7F3D0)),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(0xFF059669).withValues(alpha: 0.1),
+                blurRadius: 4,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: IconButton(
+            icon: const Icon(Icons.qr_code_2_rounded, color: Color(0xFF047857), size: 22),
+            tooltip: 'QR Code Saya',
+            onPressed: () {
+              final profil = _dashboardData['profil'];
+              final qr = _dashboardData['warga_qr_code']?.toString() ??
+                  profil?['qr_code']?.toString() ??
+                  '';
+              if (qr.isNotEmpty) {
+                WargaQrDialog.show(
+                  context,
+                  qrData: qr,
+                  nama: profil?['nama_lengkap']?.toString() ?? _userName,
+                  kodeWr: profil?['kode_wajib_retribusi']?.toString() ?? '',
+                  alamat: profil?['alamat']?.toString(),
+                  desa: profil?['desa']?.toString(),
+                  rt: profil?['rt']?.toString(),
+                  rw: profil?['rw']?.toString(),
+                );
+              } else {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Akun Anda belum terdaftar sebagai Wajib Retribusi Aktif.'),
+                    backgroundColor: Color(0xFFDC2626),
+                  ),
+                );
+              }
+            },
           ),
         ),
         Container(
