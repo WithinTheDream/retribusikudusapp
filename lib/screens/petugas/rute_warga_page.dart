@@ -45,7 +45,7 @@ class _RuteWargaPageState extends State<RuteWargaPage> {
       final prefs = await SharedPreferences.getInstance();
       final token = prefs.getString('token');
 
-      String urlStr = '${ApiClient.baseUrl}/petugas/daftar-warga-rute';
+      String urlStr = '${ApiClient.baseUrl}/petugas/rute-warga';
       if (widget.tps != null && widget.tps!['id'] != null) {
         urlStr += '?tps_id=${widget.tps!['id']}';
       }
