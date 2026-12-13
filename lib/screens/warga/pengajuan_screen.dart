@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:http/http.dart' as http;
@@ -252,41 +251,6 @@ class _PengajuanScreenState extends State<PengajuanScreen> {
           backgroundColor: Color(0xFF059669),
           duration: Duration(seconds: 2),
         ),
-      );
-    }
-  }
-
-  Future<void> _pasteCoordinateFromClipboard() async {
-    final data = await Clipboard.getData('text/plain');
-    if (data != null && data.text != null && data.text!.isNotEmpty) {
-      final text = data.text!.trim();
-      final parts = text.split(RegExp(r'[, ]+'));
-      LatLng? newPoint;
-      if (parts.length >= 2) {
-        final lat = double.tryParse(parts[0]);
-        final lng = double.tryParse(parts[1]);
-        if (lat != null && lng != null) {
-          newPoint = LatLng(lat, lng);
-        }
-      }
-      setState(() {
-        _koordinatController.text = text;
-        if (newPoint != null) {
-          _pinnedLocation = newPoint;
-        }
-      });
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('✓ Koordinat berhasil ditempel dari clipboard!'),
-          backgroundColor: Color(0xFF059669),
-          duration: Duration(seconds: 2),
-        ),
-      );
-    } else {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Clipboard kosong.')),
       );
     }
   }
@@ -984,38 +948,6 @@ class _PengajuanScreenState extends State<PengajuanScreen> {
                           ),
                         ),
                         const SizedBox(height: 12),
-
-                        // MANUAL COORDINATE INPUT / PASTE
-                        TextField(
-                          controller: _koordinatController,
-                          keyboardType: TextInputType.text,
-                          onChanged: (val) {
-                            final parts = val.split(RegExp(r'[, ]+'));
-                            if (parts.length >= 2) {
-                              final lat = double.tryParse(parts[0]);
-                              final lng = double.tryParse(parts[1]);
-                              if (lat != null && lng != null) {
-                                setState(() {
-                                  _pinnedLocation = LatLng(lat, lng);
-                                });
-                              }
-                            }
-                          },
-                          decoration: InputDecoration(
-                            labelText: 'Titik Koordinat Latitude & Longitude*',
-                            hintText: 'Contoh: -6.804825, 110.840660',
-                            prefixIcon: const Icon(Icons.pin_drop, color: Color(0xFFDC2626)),
-                            suffixIcon: IconButton(
-                              icon: const Icon(Icons.content_paste, color: Color(0xFF2563EB)),
-                              tooltip: 'Tempel dari Clipboard',
-                              onPressed: _pasteCoordinateFromClipboard,
-                            ),
-                            helperText: 'Koordinat otomatis terisi saat memilih di peta (atau tempel dari Google Maps)',
-                            helperMaxLines: 2,
-                            helperStyle: const TextStyle(color: Color(0xFF64748B), fontSize: 11.5),
-                            border: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(10))),
-                          ),
-                        ),
                       ],
                     ),
                   ),
