@@ -11,7 +11,9 @@ import '../../core/api_client.dart';
 import 'map_picker_page.dart';
 
 class PengajuanScreen extends StatefulWidget {
-  const PengajuanScreen({super.key});
+  final Map<String, dynamic>? existingPengajuan;
+
+  const PengajuanScreen({super.key, this.existingPengajuan});
 
   @override
   State<PengajuanScreen> createState() => _PengajuanScreenState();
@@ -44,11 +46,52 @@ class _PengajuanScreenState extends State<PengajuanScreen> {
   int? _selectedKecamatanId;
   int? _selectedDesaId;
 
+  bool get _isEditMode => widget.existingPengajuan != null;
+  String? _existingKtpUrl;
+
   @override
   void initState() {
     super.initState();
+    _prefillExistingIfAny();
     _loadUserInitialData();
     _fetchMasterData();
+  }
+
+  void _prefillExistingIfAny() {
+    final p = widget.existingPengajuan;
+    if (p == null) return;
+
+    _nikController.text = p['nik']?.toString() ?? '';
+    _namaLengkapController.text = p['nama_lengkap']?.toString() ?? '';
+    _noHpController.text = p['no_hp']?.toString() ?? '';
+    _namaUsahaController.text = p['nama_usaha']?.toString() ?? '';
+    _npwpController.text = p['npwp']?.toString() ?? '';
+    _nibController.text = p['nib']?.toString() ?? '';
+    _alamatController.text = p['alamat']?.toString() ?? '';
+    _rtController.text = p['rt']?.toString() ?? '';
+    _rwController.text = p['rw']?.toString() ?? '';
+
+    _selectedJenisRetribusiId = int.tryParse(p['jenis_retribusi_id']?.toString() ?? '');
+    _selectedKecamatanId = int.tryParse(p['kecamatan_id']?.toString() ?? '');
+    final existingDesaId = int.tryParse(p['desa_id']?.toString() ?? '');
+
+    final lat = double.tryParse(p['lat']?.toString() ?? '');
+    final lng = double.tryParse(p['lokasi_long']?.toString() ?? '');
+    if (lat != null && lng != null) {
+      _pinnedLocation = LatLng(lat, lng);
+      _koordinatController.text = '${lat.toStringAsFixed(6)}, ${lng.toStringAsFixed(6)}';
+    }
+
+    if (p['dokumen'] is List && (p['dokumen'] as List).isNotEmpty) {
+      final firstDoc = (p['dokumen'] as List).first;
+      if (firstDoc is Map) {
+        _existingKtpUrl = ApiClient.resolveMediaUrl(firstDoc['file_path']?.toString());
+      }
+    }
+
+    if (_selectedKecamatanId != null) {
+      _fetchDesa(_selectedKecamatanId!, presetDesaId: existingDesaId);
+    }
   }
 
   @override
@@ -74,10 +117,10 @@ class _PengajuanScreenState extends State<PengajuanScreen> {
 
     if (mounted) {
       setState(() {
-        if (nama != null && nama.isNotEmpty) {
+        if (_namaLengkapController.text.isEmpty && nama != null && nama.isNotEmpty) {
           _namaLengkapController.text = nama;
         }
-        if (noHp != null && noHp.isNotEmpty) {
+        if (_noHpController.text.isEmpty && noHp != null && noHp.isNotEmpty) {
           _noHpController.text = noHp;
         }
       });
@@ -173,10 +216,10 @@ class _PengajuanScreenState extends State<PengajuanScreen> {
     });
   }
 
-  Future<void> _fetchDesa(int kecamatanId) async {
+  Future<void> _fetchDesa(int kecamatanId, {int? presetDesaId}) async {
     setState(() {
       _desas = [];
-      _selectedDesaId = null;
+      _selectedDesaId = presetDesaId;
     });
 
     try {
@@ -187,7 +230,15 @@ class _PengajuanScreenState extends State<PengajuanScreen> {
       if (resDesa.statusCode == 200) {
         final data = json.decode(resDesa.body)['data'] ?? [];
         if (mounted) {
-          setState(() => _desas = data);
+          setState(() {
+            _desas = data;
+            if (presetDesaId != null) {
+              final exists = _desas.any(
+                (d) => int.tryParse(d['id'].toString()) == presetDesaId,
+              );
+              _selectedDesaId = exists ? presetDesaId : null;
+            }
+          });
         }
       }
     } catch (_) {}
@@ -397,7 +448,7 @@ class _PengajuanScreenState extends State<PengajuanScreen> {
       return;
     }
 
-    if (_ktpImageFile == null) {
+    if (_ktpImageFile == null && !_isEditMode) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Silakan upload foto KTP terlebih dahulu!')),
       );
@@ -409,7 +460,9 @@ class _PengajuanScreenState extends State<PengajuanScreen> {
     try {
       final prefs = await SharedPreferences.getInstance();
       final token = prefs.getString('token');
-      final url = Uri.parse('${ApiClient.baseUrl}/warga/pengajuan');
+      final url = _isEditMode
+          ? Uri.parse('${ApiClient.baseUrl}/warga/pengajuan/${widget.existingPengajuan!['id']}/perbaiki')
+          : Uri.parse('${ApiClient.baseUrl}/warga/pengajuan');
 
       final request = http.MultipartRequest('POST', url);
       request.headers.addAll({
@@ -433,24 +486,26 @@ class _PengajuanScreenState extends State<PengajuanScreen> {
       request.fields['koordinat'] = rawCoord;
       request.fields['no_hp'] = _noHpController.text.trim();
 
-      // Unggah Dokumen KTP
-      if (kIsWeb) {
-        final bytes = await _ktpImageFile!.readAsBytes();
-        request.files.add(
-          http.MultipartFile.fromBytes(
-            'dokumen[KTP]',
-            bytes,
-            filename: _ktpImageFile!.name,
-          ),
-        );
-      } else {
-        request.files.add(
-          await http.MultipartFile.fromPath(
-            'dokumen[KTP]',
-            _ktpImageFile!.path,
-            filename: _ktpImageFile!.name,
-          ),
-        );
+      // Unggah Dokumen KTP (wajib saat baru; opsional saat perbaikan jika tidak diganti)
+      if (_ktpImageFile != null) {
+        if (kIsWeb) {
+          final bytes = await _ktpImageFile!.readAsBytes();
+          request.files.add(
+            http.MultipartFile.fromBytes(
+              'dokumen[KTP]',
+              bytes,
+              filename: _ktpImageFile!.name,
+            ),
+          );
+        } else {
+          request.files.add(
+            await http.MultipartFile.fromPath(
+              'dokumen[KTP]',
+              _ktpImageFile!.path,
+              filename: _ktpImageFile!.name,
+            ),
+          );
+        }
       }
 
       final streamedResponse = await request.send();
@@ -632,7 +687,10 @@ class _PengajuanScreenState extends State<PengajuanScreen> {
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
-        title: const Text('Pendaftaran Objek Retribusi', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+        title: Text(
+          _isEditMode ? 'Perbaiki Pengajuan Retribusi' : 'Pendaftaran Objek Retribusi',
+          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+        ),
         backgroundColor: Colors.white,
         foregroundColor: const Color(0xFF1E293B),
         elevation: 0,
@@ -648,6 +706,47 @@ class _PengajuanScreenState extends State<PengajuanScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (_isEditMode && (widget.existingPengajuan?['catatan_admin']?.toString() ?? '').isNotEmpty)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 14),
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFF1F2),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: const Color(0xFFFECDD3)),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Icon(Icons.warning_amber_rounded, color: Color(0xFFBE123C), size: 22),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Catatan Perbaikan dari Admin:',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF9F1239),
+                                  ),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  widget.existingPengajuan!['catatan_admin'].toString(),
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    color: Color(0xFF881337),
+                                    height: 1.4,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   // Banner Info
                   Container(
                     margin: const EdgeInsets.only(bottom: 16),
@@ -999,7 +1098,58 @@ class _PengajuanScreenState extends State<PengajuanScreen> {
                       children: [
                         _buildStepHeader(step: 'Langkah 4', title: 'Upload Dokumen KTP', icon: Icons.upload_file),
                         const Divider(height: 24, color: Color(0xFFF1F5F9)),
-                        if (_ktpImageFile == null)
+                        if (_ktpImageFile == null && _existingKtpUrl != null)
+                          Container(
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: const Color(0xFFA7F3D0)),
+                            ),
+                            child: Column(
+                              children: [
+                                ClipRRect(
+                                  borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+                                  child: Image.network(
+                                    _existingKtpUrl!,
+                                    height: 160,
+                                    width: double.infinity,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, _, _) => Container(
+                                      height: 100,
+                                      color: const Color(0xFFF8FAFC),
+                                      alignment: Alignment.center,
+                                      child: const Text('Berkas KTP sebelumnya tersimpan di server'),
+                                    ),
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                                  decoration: const BoxDecoration(
+                                    color: Color(0xFFF0FDF4),
+                                    borderRadius: BorderRadius.vertical(bottom: Radius.circular(12)),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      const Icon(Icons.check_circle, color: Color(0xFF059669), size: 18),
+                                      const SizedBox(width: 8),
+                                      const Expanded(
+                                        child: Text(
+                                          'KTP sebelumnya sudah ada (opsional diganti)',
+                                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF065F46)),
+                                        ),
+                                      ),
+                                      TextButton.icon(
+                                        onPressed: _showImageSourceDialog,
+                                        icon: const Icon(Icons.edit, size: 16),
+                                        label: const Text('Ganti', style: TextStyle(fontSize: 12)),
+                                        style: TextButton.styleFrom(foregroundColor: const Color(0xFF059669)),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          )
+                        else if (_ktpImageFile == null)
                           InkWell(
                             onTap: _showImageSourceDialog,
                             borderRadius: BorderRadius.circular(12),
@@ -1096,9 +1246,9 @@ class _PengajuanScreenState extends State<PengajuanScreen> {
                             width: 22,
                             child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5),
                           )
-                        : const Text(
-                            'KIRIM PENGAJUAN SEKARANG',
-                            style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, letterSpacing: 0.5),
+                        : Text(
+                            _isEditMode ? 'KIRIM PERBAIKAN SEKARANG' : 'KIRIM PENGAJUAN SEKARANG',
+                            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, letterSpacing: 0.5),
                           ),
                   ),
                   const SizedBox(height: 32),

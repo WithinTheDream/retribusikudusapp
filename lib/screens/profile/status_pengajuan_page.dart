@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/api_client.dart';
 import '../../utils/formatters.dart';
+import '../warga/pengajuan_screen.dart';
 
 class StatusPengajuanPage extends StatefulWidget {
   const StatusPengajuanPage({super.key});
@@ -102,6 +103,19 @@ class _StatusPengajuanPageState extends State<StatusPengajuanPage> {
         return 'Pengajuan Disetujui ✓';
       default:
         return status.toUpperCase();
+    }
+  }
+
+  Future<void> _openPerbaikiPengajuan(Map<String, dynamic> p) async {
+    final refreshed = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (context) => PengajuanScreen(existingPengajuan: p),
+      ),
+    );
+    if (refreshed == true && mounted) {
+      setState(() => _isLoading = true);
+      await _fetchStatus();
     }
   }
 
@@ -241,6 +255,26 @@ class _StatusPengajuanPageState extends State<StatusPengajuanPage> {
               ),
             ],
             const SizedBox(height: 20),
+            if (status.toLowerCase() == 'perbaikan' || status.toLowerCase() == 'ditolak') ...[
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _openPerbaikiPengajuan(p);
+                  },
+                  icon: const Icon(Icons.edit_document, size: 18),
+                  label: const Text('Perbaiki & Ajukan Ulang', style: TextStyle(fontWeight: FontWeight.bold)),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFEC4899),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
             SizedBox(
               width: double.infinity,
               child: ElevatedButton(
@@ -438,6 +472,27 @@ class _StatusPengajuanPageState extends State<StatusPengajuanPage> {
                                       const Icon(Icons.chevron_right, size: 16, color: Color(0xFF2563EB)),
                                     ],
                                   ),
+                                  if (statusStr.toLowerCase() == 'perbaikan' || statusStr.toLowerCase() == 'ditolak') ...[
+                                    const SizedBox(height: 12),
+                                    SizedBox(
+                                      width: double.infinity,
+                                      child: ElevatedButton.icon(
+                                        onPressed: () => _openPerbaikiPengajuan(p),
+                                        icon: const Icon(Icons.edit_note_rounded, size: 18),
+                                        label: const Text(
+                                          'Perbaiki & Ajukan Ulang',
+                                          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+                                        ),
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: const Color(0xFFEC4899),
+                                          foregroundColor: Colors.white,
+                                          padding: const EdgeInsets.symmetric(vertical: 10),
+                                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                          elevation: 0,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ],
                               ),
                             ),
