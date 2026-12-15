@@ -63,6 +63,7 @@ class _DetailTagihanWargaPageState extends State<DetailTagihanWargaPage> {
 
       if (response.statusCode == 200 && data['success'] == true) {
         final redirectUrl = data['redirect_url']?.toString();
+        final paymentMode = data['mode']?.toString() ?? 'production';
         _currentOrderId = data['order_id']?.toString();
 
         if (redirectUrl != null && redirectUrl.isNotEmpty) {
@@ -73,7 +74,7 @@ class _DetailTagihanWargaPageState extends State<DetailTagihanWargaPage> {
         }
 
         if (mounted) {
-          _showDialogKonfirmasiMidtrans(redirectUrl);
+          _showDialogKonfirmasiMidtrans(redirectUrl, paymentMode);
         }
       } else {
         if (mounted) {
@@ -101,7 +102,8 @@ class _DetailTagihanWargaPageState extends State<DetailTagihanWargaPage> {
     }
   }
 
-  void _showDialogKonfirmasiMidtrans(String? redirectUrl) {
+  void _showDialogKonfirmasiMidtrans(String? redirectUrl, String paymentMode) {
+    final isLocalSimMode = paymentMode == 'demo_sandbox';
     showModalBottomSheet(
       context: context,
       isDismissible: true,
@@ -126,17 +128,19 @@ class _DetailTagihanWargaPageState extends State<DetailTagihanWargaPage> {
                     child: const Icon(Icons.payment, color: Color(0xFF0284C7), size: 28),
                   ),
                   const SizedBox(width: 14),
-                  const Expanded(
+                  Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
+                        const Text(
                           'Pembayaran Midtrans Aktif',
                           style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                         ),
                         Text(
-                          'Mode Sandbox / Demo',
-                          style: TextStyle(fontSize: 12, color: Colors.blueGrey),
+                          paymentMode == 'production'
+                              ? 'Gateway Pembayaran Resmi'
+                              : 'Mode Sandbox Pengujian',
+                          style: const TextStyle(fontSize: 12, color: Colors.blueGrey),
                         ),
                       ],
                     ),
@@ -186,18 +190,20 @@ class _DetailTagihanWargaPageState extends State<DetailTagihanWargaPage> {
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                   ),
                 ),
-              const SizedBox(height: 8),
-              TextButton.icon(
-                onPressed: () {
-                  Navigator.pop(ctx);
-                  _konfirmasiPembayaranSelesai(simulate: true);
-                },
-                icon: const Icon(Icons.bolt, size: 18, color: Color(0xFF059669)),
-                label: const Text(
-                  'Simulasi Bayar Berhasil (Demo PKL)',
-                  style: TextStyle(color: Color(0xFF059669), fontSize: 12, fontWeight: FontWeight.w600),
+              if (isLocalSimMode) ...[
+                const SizedBox(height: 8),
+                TextButton.icon(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _konfirmasiPembayaranSelesai(simulate: true);
+                  },
+                  icon: const Icon(Icons.bolt, size: 18, color: Color(0xFF059669)),
+                  label: const Text(
+                    'Konfirmasi Simulasi (Mode Dev Lokal)',
+                    style: TextStyle(color: Color(0xFF059669), fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
                 ),
-              ),
+              ],
             ],
           ),
         );
@@ -460,7 +466,7 @@ class _DetailTagihanWargaPageState extends State<DetailTagihanWargaPage> {
                               border: Border.all(color: const Color(0xFF93C5FD)),
                             ),
                             child: const Text(
-                              'Midtrans Demo',
+                              'Midtrans Online',
                               style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF1D4ED8)),
                             ),
                           ),

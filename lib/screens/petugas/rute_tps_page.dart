@@ -4,9 +4,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../../core/api_client.dart';
-import 'catat_pengambilan_page.dart';
 import 'scan_tps_page.dart';
 import 'rute_warga_page.dart';
 
@@ -22,11 +20,11 @@ class _RuteTpsPageState extends State<RuteTpsPage> {
   final LatLng _centerKudus = const LatLng(-6.8085, 110.8420);
 
   bool _isLoading = true;
-  bool _isMapView = false; // Toggle between list view and map view
+  bool _isMapView = false;
   List<dynamic> _tpsList = [];
   List<dynamic> _filteredTpsList = [];
   String _searchQuery = '';
-  String _selectedFilter = 'Semua'; // 'Semua', 'Belum Diambil', 'Sudah Selesai'
+  String _selectedFilter = 'Semua'; // 'Semua', 'Perlu Diambil', 'Sudah Selesai'
 
   final TextEditingController _searchController = TextEditingController();
 
@@ -41,6 +39,8 @@ class _RuteTpsPageState extends State<RuteTpsPage> {
     _searchController.dispose();
     super.dispose();
   }
+
+  int _intVal(dynamic v) => int.tryParse(v?.toString() ?? '0') ?? 0;
 
   Future<void> fetchTpsList() async {
     try {
@@ -71,7 +71,7 @@ class _RuteTpsPageState extends State<RuteTpsPage> {
         if (!mounted) return;
         setState(() => _isLoading = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Gagal mengambil data rute TPS')),
+          const SnackBar(content: Text('Gagal mengambil data zona TPS')),
         );
       }
     } catch (e) {
@@ -83,13 +83,35 @@ class _RuteTpsPageState extends State<RuteTpsPage> {
     }
   }
 
+  bool _isTpsCompleted(Map<String, dynamic> tps) {
+    final totalWarga = _intVal(tps['total_warga']);
+    final wargaBelum = _intVal(tps['warga_belum']);
+    if (totalWarga > 0) {
+      return wargaBelum == 0;
+    }
+    return tps['semua_warga_selesai'] == true ||
+        tps['sudah_diambil_hari_ini'] == true;
+  }
+
+  bool _hasPendingWarga(Map<String, dynamic> tps) {
+    final totalWarga = _intVal(tps['total_warga']);
+    final wargaBelum = _intVal(tps['warga_belum']);
+    if (totalWarga > 0) {
+      return wargaBelum > 0;
+    }
+    return false;
+  }
+
   void _applyFilters() {
     List<dynamic> list = List.from(_tpsList);
 
-    if (_selectedFilter == 'Belum Diambil') {
-      list = list.where((item) => item['sudah_diambil_hari_ini'] != true).toList();
+    if (_selectedFilter == 'Perlu Diambil') {
+      list = list.where((item) => _hasPendingWarga(item)).toList();
     } else if (_selectedFilter == 'Sudah Selesai') {
-      list = list.where((item) => item['sudah_diambil_hari_ini'] == true).toList();
+      list = list.where((item) {
+        final totalWarga = _intVal(item['total_warga']);
+        return totalWarga > 0 && _isTpsCompleted(item);
+      }).toList();
     }
 
     if (_searchQuery.trim().isNotEmpty) {
@@ -99,390 +121,96 @@ class _RuteTpsPageState extends State<RuteTpsPage> {
         final kode = (item['kode_tps'] ?? '').toString().toLowerCase();
         final kec = (item['nama_kecamatan'] ?? '').toString().toLowerCase();
         final desa = (item['nama_desa'] ?? '').toString().toLowerCase();
-        return nama.contains(q) || kode.contains(q) || kec.contains(q) || desa.contains(q);
+        final alamat = (item['alamat'] ?? '').toString().toLowerCase();
+        return nama.contains(q) ||
+            kode.contains(q) ||
+            kec.contains(q) ||
+            desa.contains(q) ||
+            alamat.contains(q);
       }).toList();
     }
+
+    // Prioritaskan TPS yang memiliki warga perlu diambil di atas
+    list.sort((a, b) {
+      final aBelum = _intVal(a['warga_belum']);
+      final bBelum = _intVal(b['warga_belum']);
+      if (aBelum != bBelum) return bBelum.compareTo(aBelum);
+      final aTotal = _intVal(a['total_warga']);
+      final bTotal = _intVal(b['total_warga']);
+      return bTotal.compareTo(aTotal);
+    });
 
     setState(() {
       _filteredTpsList = list;
     });
   }
 
-  Future<void> _openGoogleMaps(double lat, double lng) async {
-    final uri = Uri.parse('https://www.google.com/maps/dir/?api=1&destination=$lat,$lng');
-    try {
-      if (await canLaunchUrl(uri)) {
-        await launchUrl(uri, mode: LaunchMode.externalApplication);
-      } else {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Tidak dapat membuka Google Maps')),
-        );
-      }
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error: $e')),
-      );
+  Future<void> _openTpsRoute(Map<String, dynamic> tps) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => RuteWargaPage(tps: tps),
+      ),
+    );
+    if (mounted) {
+      fetchTpsList();
     }
-  }
-
-  void _showTpsDetail(Map<String, dynamic> tps) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => DraggableScrollableSheet(
-        initialChildSize: 0.65,
-        minChildSize: 0.4,
-        maxChildSize: 0.9,
-        expand: false,
-        builder: (_, scrollCtrl) {
-          final isSelesai = tps['sudah_diambil_hari_ini'] == true;
-          final lastLog = tps['pengambilan_terakhir'];
-          final lat = double.tryParse(tps['latitude']?.toString() ?? '');
-          final lng = double.tryParse(tps['longitude']?.toString() ?? '');
-
-          return Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-            child: ListView(
-              controller: scrollCtrl,
-              children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: Colors.grey[300],
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: isSelesai
-                            ? const Color(0xFFECFDF5)
-                            : const Color(0xFFFEF3C7),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Icon(
-                        isSelesai
-                            ? Icons.check_circle_rounded
-                            : Icons.warning_amber_rounded,
-                        color: isSelesai
-                            ? const Color(0xFF059669)
-                            : const Color(0xFFD97706),
-                        size: 32,
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            tps['kode_tps'] ?? '',
-                            style: const TextStyle(
-                              color: Color(0xFF64748B),
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          Text(
-                            tps['nama_tps'] ?? '-',
-                            style: const TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                              color: Color(0xFF0F172A),
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: isSelesai
-                                  ? const Color(0xFFECFDF5)
-                                  : const Color(0xFFFEF3C7),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: isSelesai
-                                    ? const Color(0xFFA7F3D0)
-                                    : const Color(0xFFFDE68A),
-                              ),
-                            ),
-                            child: Text(
-                              isSelesai
-                                  ? 'SELESAI DIAMBIL HARI INI'
-                                  : 'BELUM DIAMBIL HARI INI',
-                              style: TextStyle(
-                                color: isSelesai
-                                    ? const Color(0xFF047857)
-                                    : const Color(0xFFB45309),
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                const Divider(),
-                const SizedBox(height: 8),
-
-                _buildInfoRow(
-                  Icons.location_on_outlined,
-                  'Alamat',
-                  tps['alamat'] ?? '-',
-                ),
-                _buildInfoRow(
-                  Icons.map_outlined,
-                  'Wilayah',
-                  'Desa ${tps['nama_desa'] ?? '-'}, Kec. ${tps['nama_kecamatan'] ?? '-'}',
-                ),
-                _buildInfoRow(
-                  Icons.inventory_2_outlined,
-                  'Kapasitas',
-                  tps['kapasitas'] ?? '-',
-                ),
-                _buildInfoRow(
-                  Icons.group_outlined,
-                  'Warga Terdaftar',
-                  '${tps['total_warga'] ?? 0} Objek Wajib Retribusi',
-                ),
-                InkWell(
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => RuteWargaPage(tps: tps),
-                      ),
-                    );
-                  },
-                  borderRadius: BorderRadius.circular(10),
-                  child: Container(
-                    margin: const EdgeInsets.only(bottom: 12),
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF0FDF4),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: const Color(0xFFBBF7D0)),
-                    ),
-                    child: const Row(
-                      children: [
-                        Icon(Icons.people_alt_outlined, color: Color(0xFF16A34A), size: 18),
-                        SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'Buka Rute & Status Rumah Warga',
-                            style: TextStyle(
-                              color: Color(0xFF15803D),
-                              fontWeight: FontWeight.bold,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ),
-                        Icon(Icons.chevron_right, color: Color(0xFF16A34A), size: 18),
-                      ],
-                    ),
-                  ),
-                ),
-                _buildInfoRow(
-                  Icons.qr_code_2,
-                  'Kode QR Stiker',
-                  tps['qr_code'] ?? '-',
-                ),
-
-                if (lastLog != null) ...[
-                  const SizedBox(height: 12),
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF1F5F9),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Catatan Pengambilan Terakhir Hari Ini:',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12,
-                            color: Color(0xFF334155),
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Jam: ${lastLog['jam_ambil'] ?? '-'} • Volume: ${lastLog['volume_sampah'] ?? '-'}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Color(0xFF475569),
-                          ),
-                        ),
-                        if ((lastLog['catatan'] ?? '').toString().isNotEmpty)
-                          Text(
-                            '"${lastLog['catatan']}"',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: Color(0xFF64748B),
-                              fontStyle: FontStyle.italic,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-
-                const SizedBox(height: 24),
-
-                // Action Buttons
-                Row(
-                  children: [
-                    if (lat != null && lng != null)
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () => _openGoogleMaps(lat, lng),
-                          icon: const Icon(Icons.directions),
-                          label: const Text('Rute Maps'),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: const Color(0xFF0F766E),
-                            side: const BorderSide(color: Color(0xFF0F766E)),
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                          ),
-                        ),
-                      ),
-                    if (lat != null && lng != null) const SizedBox(width: 10),
-                    Expanded(
-                      flex: 2,
-                      child: ElevatedButton.icon(
-                        onPressed: () async {
-                          Navigator.pop(ctx);
-                          final res = await Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (context) => CatatPengambilanPage(
-                                tps: tps,
-                              ),
-                            ),
-                          );
-                          if (res == true) fetchTpsList();
-                        },
-                        icon: const Icon(Icons.edit_note_rounded),
-                        label: Text(
-                          isSelesai ? 'Perbarui Catatan' : 'Catat Pengambilan',
-                          style: const TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF059669),
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _buildInfoRow(IconData icon, String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 18, color: const Color(0xFF64748B)),
-          const SizedBox(width: 10),
-          SizedBox(
-            width: 110,
-            child: Text(
-              label,
-              style: const TextStyle(
-                fontSize: 13,
-                color: Color(0xFF64748B),
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ),
-          Expanded(
-            child: Text(
-              value,
-              style: const TextStyle(
-                fontSize: 13,
-                color: Color(0xFF1E293B),
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
   }
 
   @override
   Widget build(BuildContext context) {
     final totalTps = _tpsList.length;
-    final selesaiTps =
-        _tpsList.where((item) => item['sudah_diambil_hari_ini'] == true).length;
-    final belumTps = totalTps - selesaiTps;
+    int totalWargaSelesai = 0;
+    int totalWargaBelum = 0;
+    for (final item in _tpsList) {
+      totalWargaSelesai += _intVal(item['warga_selesai']);
+      totalWargaBelum += _intVal(item['warga_belum']);
+    }
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAF9),
       appBar: AppBar(
-        title: const Text(
-          'Rute & Pengambilan TPS',
-          style: TextStyle(
-            fontWeight: FontWeight.bold,
-            fontSize: 17,
-            color: Color(0xFF0F172A),
-          ),
+        title: const Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Pengambilan Sampah',
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 17,
+                color: Color(0xFF0F172A),
+              ),
+            ),
+            Text(
+              'Pilih zona TPS untuk rute & cek warga',
+              style: TextStyle(
+                fontSize: 11,
+                color: Color(0xFF64748B),
+                fontWeight: FontWeight.normal,
+              ),
+            ),
+          ],
         ),
         backgroundColor: Colors.white,
         elevation: 0.5,
         actions: [
-          // Rute Seluruh Warga
           IconButton(
             icon: const Icon(Icons.people_alt_outlined, color: Color(0xFF059669)),
-            tooltip: 'Rute Rumah Warga',
-            onPressed: () {
-              Navigator.push(
+            tooltip: 'Semua Rumah Warga',
+            onPressed: () async {
+              await Navigator.push(
                 context,
                 MaterialPageRoute(builder: (context) => const RuteWargaPage()),
               );
+              if (mounted) fetchTpsList();
             },
           ),
-          // Toggle View Peta vs List
           IconButton(
             icon: Icon(
               _isMapView ? Icons.format_list_bulleted : Icons.map_outlined,
               color: const Color(0xFF059669),
             ),
-            tooltip: _isMapView ? 'Lihat Daftar' : 'Lihat Peta Rute',
+            tooltip: _isMapView ? 'Lihat Daftar TPS' : 'Lihat Peta Zona TPS',
             onPressed: () {
               setState(() => _isMapView = !_isMapView);
             },
@@ -503,13 +231,8 @@ class _RuteTpsPageState extends State<RuteTpsPage> {
             )
           : Column(
               children: [
-                // 1. Ringkasan Status Harian Petugas
-                _buildSummaryHeader(totalTps, selesaiTps, belumTps),
-
-                // 2. Bar Filter & Search
+                _buildSummaryHeader(totalTps, totalWargaSelesai, totalWargaBelum),
                 _buildFilterBar(),
-
-                // 3. Body: Peta atau Daftar Rute
                 Expanded(
                   child: _isMapView ? _buildMapView() : _buildListView(),
                 ),
@@ -533,14 +256,14 @@ class _RuteTpsPageState extends State<RuteTpsPage> {
         elevation: 4,
         icon: const Icon(Icons.qr_code_scanner_rounded),
         label: const Text(
-          'SCAN QR TPS',
+          'SCAN QR WARGA',
           style: TextStyle(fontWeight: FontWeight.bold, letterSpacing: 0.5),
         ),
       ),
     );
   }
 
-  Widget _buildSummaryHeader(int total, int selesai, int belum) {
+  Widget _buildSummaryHeader(int totalTps, int selesaiWarga, int belumWarga) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: const BoxDecoration(
@@ -550,22 +273,22 @@ class _RuteTpsPageState extends State<RuteTpsPage> {
       child: Row(
         children: [
           _buildStatCard(
-            'Total TPS',
-            total.toString(),
+            'Zona TPS',
+            totalTps.toString(),
             const Color(0xFF0F766E),
             const Color(0xFFCCFBF1),
           ),
           const SizedBox(width: 8),
           _buildStatCard(
-            'Selesai',
-            selesai.toString(),
+            'Warga Selesai',
+            selesaiWarga.toString(),
             const Color(0xFF059669),
             const Color(0xFFECFDF5),
           ),
           const SizedBox(width: 8),
           _buildStatCard(
-            'Belum',
-            belum.toString(),
+            'Perlu Diambil',
+            belumWarga.toString(),
             const Color(0xFFD97706),
             const Color(0xFFFEF3C7),
           ),
@@ -600,6 +323,8 @@ class _RuteTpsPageState extends State<RuteTpsPage> {
                 color: textColor,
                 fontWeight: FontWeight.w600,
               ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
           ],
         ),
@@ -613,7 +338,6 @@ class _RuteTpsPageState extends State<RuteTpsPage> {
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
       child: Column(
         children: [
-          // Search box
           SizedBox(
             height: 40,
             child: TextField(
@@ -647,33 +371,35 @@ class _RuteTpsPageState extends State<RuteTpsPage> {
             ),
           ),
           const SizedBox(height: 8),
-          // Filter chips
-          Row(
-            children: ['Semua', 'Belum Diambil', 'Sudah Selesai'].map((f) {
-              final isSel = _selectedFilter == f;
-              return Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: FilterChip(
-                  label: Text(f),
-                  labelStyle: TextStyle(
-                    fontSize: 11,
-                    fontWeight: isSel ? FontWeight.bold : FontWeight.normal,
-                    color: isSel ? Colors.white : const Color(0xFF475569),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: ['Semua', 'Perlu Diambil', 'Sudah Selesai'].map((f) {
+                final isSel = _selectedFilter == f;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: FilterChip(
+                    label: Text(f),
+                    labelStyle: TextStyle(
+                      fontSize: 11,
+                      fontWeight: isSel ? FontWeight.bold : FontWeight.normal,
+                      color: isSel ? Colors.white : const Color(0xFF475569),
+                    ),
+                    selected: isSel,
+                    selectedColor: const Color(0xFF059669),
+                    backgroundColor: const Color(0xFFF1F5F9),
+                    side: BorderSide.none,
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    onSelected: (_) {
+                      setState(() {
+                        _selectedFilter = f;
+                        _applyFilters();
+                      });
+                    },
                   ),
-                  selected: isSel,
-                  selectedColor: const Color(0xFF059669),
-                  backgroundColor: const Color(0xFFF1F5F9),
-                  side: BorderSide.none,
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  onSelected: (_) {
-                    setState(() {
-                      _selectedFilter = f;
-                      _applyFilters();
-                    });
-                  },
-                ),
-              );
-            }).toList(),
+                );
+              }).toList(),
+            ),
           ),
         ],
       ),
@@ -689,7 +415,7 @@ class _RuteTpsPageState extends State<RuteTpsPage> {
             Icon(Icons.search_off_rounded, size: 60, color: Colors.grey[400]),
             const SizedBox(height: 12),
             const Text(
-              'Tidak ada TPS yang sesuai filter',
+              'Tidak ada zona TPS yang sesuai filter',
               style: TextStyle(color: Color(0xFF64748B)),
             ),
           ],
@@ -700,14 +426,43 @@ class _RuteTpsPageState extends State<RuteTpsPage> {
     return RefreshIndicator(
       onRefresh: fetchTpsList,
       child: ListView.builder(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 80),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 88),
         itemCount: _filteredTpsList.length,
         itemBuilder: (context, index) {
-          final tps = _filteredTpsList[index];
-          final isSelesai = tps['sudah_diambil_hari_ini'] == true;
-          final lastLog = tps['pengambilan_terakhir'];
-          final lat = double.tryParse(tps['latitude']?.toString() ?? '');
-          final lng = double.tryParse(tps['longitude']?.toString() ?? '');
+          final tps = Map<String, dynamic>.from(_filteredTpsList[index]);
+          final totalWarga = _intVal(tps['total_warga']);
+          final wargaSelesai = _intVal(tps['warga_selesai']);
+          final wargaBelum = _intVal(tps['warga_belum']);
+          final wargaTerlambat = _intVal(tps['warga_terlambat']);
+          final isSelesai = totalWarga > 0 && wargaBelum == 0;
+          final progress = totalWarga > 0 ? (wargaSelesai / totalWarga) : 0.0;
+
+          Color badgeBg;
+          Color badgeBorder;
+          Color badgeText;
+          String badgeLabel;
+
+          if (totalWarga == 0) {
+            badgeBg = const Color(0xFFF1F5F9);
+            badgeBorder = const Color(0xFFCBD5E1);
+            badgeText = const Color(0xFF64748B);
+            badgeLabel = '0 WARGA';
+          } else if (isSelesai) {
+            badgeBg = const Color(0xFFECFDF5);
+            badgeBorder = const Color(0xFFA7F3D0);
+            badgeText = const Color(0xFF047857);
+            badgeLabel = 'SELESAI';
+          } else if (wargaTerlambat > 0) {
+            badgeBg = const Color(0xFFFEE2E2);
+            badgeBorder = const Color(0xFFFECACA);
+            badgeText = const Color(0xFFDC2626);
+            badgeLabel = '$wargaBelum BELUM';
+          } else {
+            badgeBg = const Color(0xFFFEF3C7);
+            badgeBorder = const Color(0xFFFDE68A);
+            badgeText = const Color(0xFFB45309);
+            badgeLabel = '$wargaBelum BELUM';
+          }
 
           return Container(
             margin: const EdgeInsets.only(bottom: 12),
@@ -717,7 +472,9 @@ class _RuteTpsPageState extends State<RuteTpsPage> {
               border: Border.all(
                 color: isSelesai
                     ? const Color(0xFFA7F3D0)
-                    : const Color(0xFFE2E8F0),
+                    : wargaTerlambat > 0
+                        ? const Color(0xFFFECACA)
+                        : const Color(0xFFE2E8F0),
               ),
               boxShadow: [
                 BoxShadow(
@@ -728,7 +485,7 @@ class _RuteTpsPageState extends State<RuteTpsPage> {
               ],
             ),
             child: InkWell(
-              onTap: () => _showTpsDetail(tps),
+              onTap: () => _openTpsRoute(tps),
               borderRadius: BorderRadius.circular(14),
               child: Padding(
                 padding: const EdgeInsets.all(14.0),
@@ -736,26 +493,23 @@ class _RuteTpsPageState extends State<RuteTpsPage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Container(
-                          padding: const EdgeInsets.all(8),
+                          padding: const EdgeInsets.all(10),
                           decoration: BoxDecoration(
-                            color: isSelesai
-                                ? const Color(0xFFECFDF5)
-                                : const Color(0xFFFEF3C7),
+                            color: badgeBg,
                             borderRadius: BorderRadius.circular(10),
                           ),
                           child: Icon(
                             isSelesai
                                 ? Icons.check_circle_rounded
-                                : Icons.schedule_rounded,
-                            color: isSelesai
-                                ? const Color(0xFF059669)
-                                : const Color(0xFFD97706),
-                            size: 20,
+                                : Icons.hub_rounded,
+                            color: badgeText,
+                            size: 22,
                           ),
                         ),
-                        const SizedBox(width: 10),
+                        const SizedBox(width: 12),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -768,8 +522,9 @@ class _RuteTpsPageState extends State<RuteTpsPage> {
                                   color: Color(0xFF0F172A),
                                 ),
                               ),
+                              const SizedBox(height: 2),
                               Text(
-                                '${tps['kode_tps']} • Desa ${tps['nama_desa'] ?? '-'}',
+                                '${tps['kode_tps'] ?? '-'} • Desa ${tps['nama_desa'] ?? '-'}, Kec. ${tps['nama_kecamatan'] ?? '-'}',
                                 style: const TextStyle(
                                   fontSize: 12,
                                   color: Color(0xFF64748B),
@@ -778,30 +533,23 @@ class _RuteTpsPageState extends State<RuteTpsPage> {
                             ],
                           ),
                         ),
+                        const SizedBox(width: 8),
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 8,
                             vertical: 4,
                           ),
                           decoration: BoxDecoration(
-                            color: isSelesai
-                                ? const Color(0xFFECFDF5)
-                                : const Color(0xFFFEF3C7),
+                            color: badgeBg,
                             borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: isSelesai
-                                  ? const Color(0xFFA7F3D0)
-                                  : const Color(0xFFFDE68A),
-                            ),
+                            border: Border.all(color: badgeBorder),
                           ),
                           child: Text(
-                            isSelesai ? 'SELESAI' : 'BELUM',
+                            badgeLabel,
                             style: TextStyle(
                               fontSize: 10,
                               fontWeight: FontWeight.bold,
-                              color: isSelesai
-                                  ? const Color(0xFF047857)
-                                  : const Color(0xFFB45309),
+                              color: badgeText,
                             ),
                           ),
                         ),
@@ -829,131 +577,100 @@ class _RuteTpsPageState extends State<RuteTpsPage> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 12),
+                    // Progress pengambilan per warga di zona TPS ini
                     Row(
                       children: [
                         const Icon(
                           Icons.group_outlined,
-                          size: 14,
-                          color: Color(0xFF94A3B8),
+                          size: 15,
+                          color: Color(0xFF059669),
                         ),
-                        const SizedBox(width: 4),
+                        const SizedBox(width: 6),
                         Text(
-                          '${tps['total_warga'] ?? 0} Warga terhubung',
+                          '$wargaSelesai / $totalWarga Warga Diambil',
                           style: const TextStyle(
-                            fontSize: 11,
-                            color: Color(0xFF64748B),
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF1E293B),
                           ),
                         ),
-                        if (lastLog != null) ...[
-                          const Spacer(),
-                          Text(
-                            'Diambil ${lastLog['jam_ambil'] ?? ''}',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: Color(0xFF059669),
-                              fontWeight: FontWeight.w600,
+                        const Spacer(),
+                        if (wargaTerlambat > 0)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
                             ),
-                          ),
-                        ],
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    // Tombol Rute Rumah Warga
-                    InkWell(
-                      onTap: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) => RuteWargaPage(tps: tps),
-                          ),
-                        );
-                      },
-                      borderRadius: BorderRadius.circular(8),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF0FDF4),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: const Color(0xFFBBF7D0)),
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.people_alt_outlined, color: Color(0xFF16A34A), size: 16),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(
-                                'Rute Rumah Warga (${tps['total_warga'] ?? 0} Objek)',
-                                style: const TextStyle(
-                                  color: Color(0xFF15803D),
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFEE2E2),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              '$wargaTerlambat Terlambat',
+                              style: const TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFFDC2626),
                               ),
                             ),
-                            const Icon(Icons.arrow_forward_ios_rounded, color: Color(0xFF16A34A), size: 12),
-                          ],
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: LinearProgressIndicator(
+                        value: progress,
+                        minHeight: 7,
+                        backgroundColor: const Color(0xFFE2E8F0),
+                        valueColor: AlwaysStoppedAnimation<Color>(
+                          isSelesai
+                              ? const Color(0xFF059669)
+                              : wargaTerlambat > 0
+                                  ? const Color(0xFFDC2626)
+                                  : const Color(0xFFF59E0B),
                         ),
                       ),
                     ),
-                    const SizedBox(height: 10),
-                    // Tombol Aksi Cepat
-                    Row(
-                      children: [
-                        if (lat != null && lng != null)
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              onPressed: () => _openGoogleMaps(lat, lng),
-                              icon: const Icon(Icons.directions, size: 16),
-                              label: const Text(
-                                'Rute Maps',
-                                style: TextStyle(fontSize: 12),
-                              ),
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: const Color(0xFF0F766E),
-                                side: const BorderSide(color: Color(0xFF0F766E)),
-                                padding: const EdgeInsets.symmetric(vertical: 8),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                              ),
-                            ),
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 9,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF0FDF4),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFBBF7D0)),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.route_rounded,
+                            color: Color(0xFF059669),
+                            size: 18,
                           ),
-                        if (lat != null && lng != null) const SizedBox(width: 8),
-                        Expanded(
-                          child: ElevatedButton.icon(
-                            onPressed: () async {
-                              final res = await Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (context) => CatatPengambilanPage(
-                                    tps: tps,
-                                  ),
-                                ),
-                              );
-                              if (res == true) fetchTpsList();
-                            },
-                            icon: const Icon(Icons.check, size: 16),
-                            label: Text(
-                              isSelesai ? 'Edit Catatan' : 'Catat Ambil',
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              totalWarga > 0
+                                  ? 'Buka Peta Rute & Daftar $totalWarga Warga'
+                                  : 'Lihat Zona TPS (Belum ada warga terdaftar)',
                               style: const TextStyle(
+                                color: Color(0xFF047857),
                                 fontSize: 12,
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: isSelesai
-                                  ? const Color(0xFF0F766E)
-                                  : const Color(0xFF059669),
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(vertical: 8),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                            ),
                           ),
-                        ),
-                      ],
+                          const Icon(
+                            Icons.arrow_forward_ios_rounded,
+                            color: Color(0xFF059669),
+                            size: 13,
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -968,40 +685,81 @@ class _RuteTpsPageState extends State<RuteTpsPage> {
   Widget _buildMapView() {
     final markers = <Marker>[];
 
-    for (var tps in _filteredTpsList) {
+    for (var rawTps in _filteredTpsList) {
+      final tps = Map<String, dynamic>.from(rawTps);
       final lat = double.tryParse(tps['latitude']?.toString() ?? '');
       final lng = double.tryParse(tps['longitude']?.toString() ?? '');
-      final isSelesai = tps['sudah_diambil_hari_ini'] == true;
+      final totalWarga = _intVal(tps['total_warga']);
+      final wargaSelesai = _intVal(tps['warga_selesai']);
+      final isSelesai = totalWarga > 0 && _isTpsCompleted(tps);
 
       if (lat != null && lng != null) {
         markers.add(
           Marker(
             point: LatLng(lat, lng),
-            width: 48,
-            height: 48,
+            width: 66,
+            height: 60,
             child: GestureDetector(
-              onTap: () => _showTpsDetail(tps),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 300),
-                decoration: BoxDecoration(
-                  color: isSelesai
-                      ? const Color(0xFF059669)
-                      : const Color(0xFFD97706),
-                  shape: BoxShape.circle,
-                  border: Border.all(color: Colors.white, width: 2.5),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.3),
-                      blurRadius: 6,
-                      offset: const Offset(0, 2),
+              onTap: () => _openTpsRoute(tps),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: isSelesai
+                          ? const Color(0xFF059669)
+                          : totalWarga == 0
+                              ? const Color(0xFF64748B)
+                              : const Color(0xFFD97706),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: Colors.white, width: 2),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.28),
+                          blurRadius: 5,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
-                child: Icon(
-                  isSelesai ? Icons.check : Icons.delete,
-                  color: Colors.white,
-                  size: 24,
-                ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          isSelesai ? Icons.check : Icons.people_alt_rounded,
+                          color: Colors.white,
+                          size: 13,
+                        ),
+                        const SizedBox(width: 3),
+                        Text(
+                          '$wargaSelesai/$totalWarga',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.92),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      tps['kode_tps']?.toString() ?? 'TPS',
+                      style: const TextStyle(
+                        fontSize: 9,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF0F172A),
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -1027,14 +785,13 @@ class _RuteTpsPageState extends State<RuteTpsPage> {
             MarkerLayer(markers: markers),
           ],
         ),
-        // Legend Peta di pojok kiri atas
         Positioned(
           top: 12,
           left: 12,
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.92),
+              color: Colors.white.withValues(alpha: 0.94),
               borderRadius: BorderRadius.circular(8),
               boxShadow: [
                 BoxShadow(
@@ -1046,13 +803,22 @@ class _RuteTpsPageState extends State<RuteTpsPage> {
             child: const Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                Text(
+                  'Tap pin TPS untuk rute warga',
+                  style: TextStyle(
+                    fontSize: 10,
+                    color: Color(0xFF64748B),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                SizedBox(height: 4),
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.circle, size: 12, color: Color(0xFF059669)),
+                    Icon(Icons.circle, size: 11, color: Color(0xFF059669)),
                     SizedBox(width: 6),
                     Text(
-                      'Selesai Diambil',
+                      'Semua Warga Selesai',
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.bold,
@@ -1060,14 +826,14 @@ class _RuteTpsPageState extends State<RuteTpsPage> {
                     ),
                   ],
                 ),
-                SizedBox(height: 4),
+                SizedBox(height: 3),
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.circle, size: 12, color: Color(0xFFD97706)),
+                    Icon(Icons.circle, size: 11, color: Color(0xFFD97706)),
                     SizedBox(width: 6),
                     Text(
-                      'Belum Diambil',
+                      'Ada Warga Perlu Diambil',
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.bold,
@@ -1079,11 +845,11 @@ class _RuteTpsPageState extends State<RuteTpsPage> {
             ),
           ),
         ),
-        // Tombol Reset Kamera Peta ke Kudus
         Positioned(
           bottom: 90,
           right: 12,
           child: FloatingActionButton.small(
+            heroTag: 'reset_tps_map',
             onPressed: () {
               _mapController.move(_centerKudus, 12.5);
             },
@@ -1096,4 +862,3 @@ class _RuteTpsPageState extends State<RuteTpsPage> {
     );
   }
 }
-

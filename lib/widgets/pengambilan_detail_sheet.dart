@@ -28,11 +28,7 @@ class PengambilanDetailSheet extends StatelessWidget {
   }
 
   String? _resolveImageUrl(String? raw) {
-    if (raw == null || raw.trim().isEmpty) return null;
-    if (raw.startsWith('http://') || raw.startsWith('https://')) return raw;
-    final base = ApiClient.baseUrl.replaceAll('/api', '');
-    final cleanPath = raw.startsWith('/') ? raw.substring(1) : raw;
-    return '$base/storage/$cleanPath';
+    return ApiClient.resolveMediaUrl(raw);
   }
 
   @override

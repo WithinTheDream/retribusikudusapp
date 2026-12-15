@@ -7,7 +7,14 @@ import '../../core/api_client.dart';
 import 'catat_pengambilan_page.dart';
 
 class ScanTpsPage extends StatefulWidget {
-  const ScanTpsPage({super.key});
+  final int? tpsId;
+  final String? tpsName;
+
+  const ScanTpsPage({
+    super.key,
+    this.tpsId,
+    this.tpsName,
+  });
 
   @override
   State<ScanTpsPage> createState() => _ScanTpsPageState();
@@ -37,7 +44,11 @@ class _ScanTpsPageState extends State<ScanTpsPage> {
     try {
       final prefs = await SharedPreferences.getInstance();
       final token = prefs.getString('token');
-      final url = Uri.parse('${ApiClient.baseUrl}/petugas/rute-warga');
+      String urlStr = '${ApiClient.baseUrl}/petugas/rute-warga';
+      if (widget.tpsId != null) {
+        urlStr += '?tps_id=${widget.tpsId}';
+      }
+      final url = Uri.parse(urlStr);
       final response = await http.get(
         url,
         headers: {
@@ -64,45 +75,6 @@ class _ScanTpsPageState extends State<ScanTpsPage> {
       setState(() => _isLoadingDynamicWarga = false);
     }
   }
-
-  // Daftar cadangan/fallback warga Kudus untuk simulasi scanner (Demo Mode / Emulator)
-  final List<Map<String, String>> _demoWargaList = [
-    {
-      'qr': 'QR-WR-001',
-      'nama': 'Adam (WR-001)',
-      'kode': 'WR-001',
-    },
-    {
-      'qr': 'QR-WR-2026080003',
-      'nama': 'awdaw (WR-2026080003)',
-      'kode': 'WR-2026080003',
-    },
-    {
-      'qr': 'QR-WR-2026080007',
-      'nama': 'Adam - Karangbener, Bae',
-      'kode': 'WR-2026080007',
-    },
-    {
-      'qr': 'QR-WR-2026090008',
-      'nama': 'Bluu - JL. Ngembal Rejo',
-      'kode': 'WR-2026090008',
-    },
-    {
-      'qr': 'QR-WR-202609-0009',
-      'nama': 'Lamine Hanif - Jl. Gamon No.1',
-      'kode': 'WR-202609-0009',
-    },
-    {
-      'qr': 'QR-WR-202610-0010',
-      'nama': 'vvvvv (WR-202610-0010)',
-      'kode': 'WR-202610-0010',
-    },
-    {
-      'qr': 'QR-WR-202610-0011',
-      'nama': 'Bagus Setiawan',
-      'kode': 'WR-202610-0011',
-    },
-  ];
 
   @override
   void dispose() {
@@ -272,10 +244,12 @@ class _ScanTpsPageState extends State<ScanTpsPage> {
     }
   }
 
-  void _showDemoQrSelector() {
+  void _showManualWargaSelector() {
     if (_dynamicWargaList.isEmpty && !_isLoadingDynamicWarga) {
       _fetchDynamicWargaList();
     }
+
+    String query = '';
 
     showModalBottomSheet(
       context: context,
@@ -285,11 +259,19 @@ class _ScanTpsPageState extends State<ScanTpsPage> {
       ),
       builder: (ctx) => StatefulBuilder(
         builder: (modalContext, setModalState) {
-          final items = _dynamicWargaList.isNotEmpty ? _dynamicWargaList : _demoWargaList;
+          final items = _dynamicWargaList.where((w) {
+            if (query.trim().isEmpty) return true;
+            final q = query.trim().toLowerCase();
+            final nama = (w['nama_lengkap'] ?? '').toString().toLowerCase();
+            final kode = (w['kode'] ?? '').toString().toLowerCase();
+            final alamat = (w['alamat'] ?? '').toString().toLowerCase();
+            return nama.contains(q) || kode.contains(q) || alamat.contains(q);
+          }).toList();
+
           return DraggableScrollableSheet(
-            initialChildSize: 0.65,
-            minChildSize: 0.4,
-            maxChildSize: 0.9,
+            initialChildSize: 0.7,
+            minChildSize: 0.45,
+            maxChildSize: 0.92,
             expand: false,
             builder: (_, scrollController) => Column(
               children: [
@@ -303,14 +285,14 @@ class _ScanTpsPageState extends State<ScanTpsPage> {
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
+                  padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 6.0),
                   child: Row(
                     children: [
-                      const Icon(Icons.qr_code_2, color: Color(0xFF059669)),
+                      const Icon(Icons.list_alt_rounded, color: Color(0xFF059669)),
                       const SizedBox(width: 8),
                       const Expanded(
                         child: Text(
-                          'Simulasi Scan QR Stiker Warga',
+                          'Pilih Warga Secara Manual',
                           style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.bold,
@@ -339,12 +321,34 @@ class _ScanTpsPageState extends State<ScanTpsPage> {
                   ),
                 ),
                 Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                  child: TextField(
+                    onChanged: (v) => setModalState(() => query = v),
+                    decoration: InputDecoration(
+                      hintText: 'Cari nama, kode WR, atau alamat...',
+                      prefixIcon: const Icon(Icons.search, size: 20),
+                      isDense: true,
+                      filled: true,
+                      fillColor: const Color(0xFFF8FAFC),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                      ),
+                    ),
+                  ),
+                ),
+                Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16.0),
-                  child: Text(
-                    _dynamicWargaList.isNotEmpty
-                        ? 'Daftar (${_dynamicWargaList.length} warga aktif). Tap salah satu untuk mensimulasikan scan stiker QR di tong sampah:'
-                        : 'Pilih salah satu warga untuk mensimulasikan pemindaian QR stiker:',
-                    style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Menampilkan ${items.length} dari ${_dynamicWargaList.length} warga terdaftar di rute ini.',
+                      style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                    ),
                   ),
                 ),
                 const Divider(),
@@ -352,6 +356,15 @@ class _ScanTpsPageState extends State<ScanTpsPage> {
                   const Expanded(
                     child: Center(
                       child: CircularProgressIndicator(color: Color(0xFF059669)),
+                    ),
+                  )
+                else if (items.isEmpty)
+                  const Expanded(
+                    child: Center(
+                      child: Text(
+                        'Data warga tidak ditemukan.',
+                        style: TextStyle(color: Color(0xFF64748B), fontSize: 13),
+                      ),
                     ),
                   )
                 else
@@ -608,7 +621,7 @@ class _ScanTpsPageState extends State<ScanTpsPage> {
               ),
             ),
 
-          // Bagian Bawah: Tombol Simulasi Mode Demo / Input Manual
+          // Bagian Bawah: Alternatif Pilih Warga Manual jika stiker QR rusak/tidak terbaca
           Positioned(
             bottom: 30,
             left: 20,
@@ -616,7 +629,7 @@ class _ScanTpsPageState extends State<ScanTpsPage> {
             child: Column(
               children: [
                 ElevatedButton.icon(
-                  onPressed: _showDemoQrSelector,
+                  onPressed: _showManualWargaSelector,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFF059669),
                     foregroundColor: Colors.white,
@@ -629,9 +642,9 @@ class _ScanTpsPageState extends State<ScanTpsPage> {
                     ),
                     elevation: 3,
                   ),
-                  icon: const Icon(Icons.touch_app_outlined),
+                  icon: const Icon(Icons.list_alt_rounded),
                   label: const Text(
-                    'PILIH SIMULASI QR WARGA (DEMO)',
+                    'PILIH WARGA MANUAL (TANPA SCAN)',
                     style: TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 14,
@@ -640,11 +653,12 @@ class _ScanTpsPageState extends State<ScanTpsPage> {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'Gunakan tombol di atas jika testing di Emulator atau tanpa QR stiker fisik',
+                  'Gunakan opsi manual apabila stiker QR warga rusak atau sulit dipindai',
                   style: TextStyle(
                     color: Colors.white70,
                     fontSize: 11,
                   ),
+                  textAlign: TextAlign.center,
                 ),
               ],
             ),

@@ -20,14 +20,18 @@ class AuthService {
 
       if (response.statusCode == 200 && data['success']) {
         final prefs = await SharedPreferences.getInstance();
+        final user = data['data']['user'] as Map<String, dynamic>;
         await prefs.setString('token', data['data']['token']);
-        await prefs.setString('role', data['data']['user']['role']);
-        await prefs.setString('nama', data['data']['user']['nama_lengkap']);
+        await prefs.setString('role', user['role']?.toString() ?? 'user');
+        await prefs.setString('nama', user['nama_lengkap']?.toString() ?? '');
+        await prefs.setString('username', user['username']?.toString() ?? '');
+        await prefs.setString('email', user['email']?.toString() ?? '');
+        await prefs.setString('no_hp', user['no_hp']?.toString() ?? '');
 
         // Sinkronisasi token FCM ke server
         FcmService.syncTokenWithBackend();
 
-        return {'success': true, 'role': data['data']['user']['role']};
+        return {'success': true, 'role': user['role']};
       } else {
         return {'success': false, 'message': data['message'] ?? 'Login Gagal'};
       }

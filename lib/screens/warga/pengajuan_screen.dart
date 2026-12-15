@@ -69,10 +69,50 @@ class _PengajuanScreenState extends State<PengajuanScreen> {
   Future<void> _loadUserInitialData() async {
     final prefs = await SharedPreferences.getInstance();
     final nama = prefs.getString('nama');
-    if (nama != null && nama.isNotEmpty) {
+    final noHp = prefs.getString('no_hp');
+    final token = prefs.getString('token');
+
+    if (mounted) {
       setState(() {
-        _namaLengkapController.text = nama;
+        if (nama != null && nama.isNotEmpty) {
+          _namaLengkapController.text = nama;
+        }
+        if (noHp != null && noHp.isNotEmpty) {
+          _noHpController.text = noHp;
+        }
       });
+    }
+
+    // Jika no_hp belum tersimpan di lokal (sesi lama), ambil dari /profile
+    if ((noHp == null || noHp.isEmpty) && token != null) {
+      try {
+        final res = await http.get(
+          Uri.parse('${ApiClient.baseUrl}/profile'),
+          headers: {
+            ...ApiClient.headers,
+            'Authorization': 'Bearer $token',
+          },
+        ).timeout(const Duration(seconds: 5));
+        if (res.statusCode == 200) {
+          final body = json.decode(res.body);
+          final userData = body['data'];
+          if (userData is Map && mounted) {
+            final serverNoHp = userData['no_hp']?.toString() ?? '';
+            final serverNama = userData['nama_lengkap']?.toString() ?? '';
+            if (serverNoHp.isNotEmpty) {
+              await prefs.setString('no_hp', serverNoHp);
+            }
+            setState(() {
+              if (_namaLengkapController.text.isEmpty && serverNama.isNotEmpty) {
+                _namaLengkapController.text = serverNama;
+              }
+              if (_noHpController.text.isEmpty && serverNoHp.isNotEmpty) {
+                _noHpController.text = serverNoHp;
+              }
+            });
+          }
+        }
+      } catch (_) {}
     }
   }
 

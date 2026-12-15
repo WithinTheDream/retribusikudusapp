@@ -454,13 +454,20 @@ class _BerandaWargaState extends State<BerandaWarga> {
                   profil?['qr_code']?.toString() ??
                   '';
               if (qr.isNotEmpty) {
+                final desaRaw = profil?['desa'];
+                final desaNama = desaRaw is Map
+                    ? desaRaw['desa']?.toString()
+                    : desaRaw?.toString();
                 WargaQrDialog.show(
                   context,
                   qrData: qr,
                   nama: profil?['nama_lengkap']?.toString() ?? _userName,
-                  kodeWr: profil?['kode_wajib_retribusi']?.toString() ?? '',
+                  kodeWr:
+                      profil?['kode']?.toString() ??
+                      profil?['kode_wajib_retribusi']?.toString() ??
+                      '',
                   alamat: profil?['alamat']?.toString(),
-                  desa: profil?['desa']?.toString(),
+                  desa: desaNama,
                   rt: profil?['rt']?.toString(),
                   rw: profil?['rw']?.toString(),
                 );
@@ -551,9 +558,13 @@ class _BerandaWargaState extends State<BerandaWarga> {
   }
 
   Widget _buildApiBannerCard(Map<String, dynamic> banner) {
-    final imageUrl = banner['gambar_url'] ?? '';
-    final judul = banner['judul'] ?? '';
-    final deskripsi = banner['deskripsi'] ?? '';
+    final imageUrl =
+        ApiClient.resolveMediaUrl(
+          banner['gambar_url']?.toString() ?? banner['gambar']?.toString(),
+        ) ??
+        '';
+    final judul = banner['judul']?.toString() ?? '';
+    final deskripsi = banner['deskripsi']?.toString() ?? '';
 
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 2),

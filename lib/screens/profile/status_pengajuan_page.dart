@@ -117,14 +117,18 @@ class _StatusPengajuanPageState extends State<StatusPengajuanPage> {
       backgroundColor: Colors.transparent,
       builder: (ctx) => Container(
         padding: const EdgeInsets.all(24),
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(context).size.height * 0.85,
+        ),
         decoration: const BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
             Center(
               child: Container(
                 width: 40,
@@ -166,11 +170,76 @@ class _StatusPengajuanPageState extends State<StatusPengajuanPage> {
               _buildDetailRow('Catatan Admin:', catatan, isBold: true),
             _buildDetailRow('Nama Pemohon:', p['nama_lengkap'] ?? '-'),
             _buildDetailRow('NIK:', p['nik'] ?? '-'),
+            _buildDetailRow('No. HP / WA:', p['no_hp']?.toString() ?? '-'),
             _buildDetailRow('Kategori Objek:', p['jenis_retribusi']?['nama'] ?? '-'),
             if (p['nama_usaha'] != null && p['nama_usaha'].toString().isNotEmpty)
-              _buildDetailRow('Nama Toko/Usaha:', p['nama_usaha']),
+              _buildDetailRow('Nama Toko/Usaha:', p['nama_usaha'].toString()),
+            if (p['npwp'] != null && p['npwp'].toString().isNotEmpty)
+              _buildDetailRow('NPWP:', p['npwp'].toString()),
+            if (p['nib'] != null && p['nib'].toString().isNotEmpty)
+              _buildDetailRow('NIB:', p['nib'].toString()),
             _buildDetailRow('Wilayah:', 'Kec. ${p['kecamatan']?['kecamatan'] ?? "-"}, Desa ${p['desa']?['desa'] ?? "-"}'),
             _buildDetailRow('Alamat:', '${p['alamat'] ?? "-"} (RT ${p['rt'] ?? "-"} / RW ${p['rw'] ?? "-"})'),
+            if (p['dokumen'] is List && (p['dokumen'] as List).isNotEmpty) ...[
+              const SizedBox(height: 6),
+              const Text(
+                'Berkas Terlampir:',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF475569)),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: (p['dokumen'] as List).map((doc) {
+                  final jenisDoc = doc['jenis_dokumen']?.toString() ?? 'Dokumen';
+                  final url = ApiClient.resolveMediaUrl(doc['file_path']?.toString());
+                  return InkWell(
+                    onTap: url == null
+                        ? null
+                        : () {
+                            showDialog(
+                              context: context,
+                              builder: (imgCtx) => Dialog(
+                                backgroundColor: Colors.transparent,
+                                child: Stack(
+                                  alignment: Alignment.topRight,
+                                  children: [
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(14),
+                                      child: InteractiveViewer(
+                                        child: Image.network(
+                                          url,
+                                          fit: BoxFit.contain,
+                                          errorBuilder: (_, _, _) => Container(
+                                            color: Colors.white,
+                                            padding: const EdgeInsets.all(24),
+                                            child: const Text('Gagal memuat berkas'),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    IconButton(
+                                      onPressed: () => Navigator.pop(imgCtx),
+                                      icon: const CircleAvatar(
+                                        backgroundColor: Colors.black54,
+                                        child: Icon(Icons.close, color: Colors.white),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                    child: Chip(
+                      avatar: const Icon(Icons.image_outlined, size: 16, color: Color(0xFF059669)),
+                      label: Text(jenisDoc, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                      backgroundColor: const Color(0xFFECFDF5),
+                      side: const BorderSide(color: Color(0xFFA7F3D0)),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ],
             const SizedBox(height: 20),
             SizedBox(
               width: double.infinity,
@@ -186,6 +255,7 @@ class _StatusPengajuanPageState extends State<StatusPengajuanPage> {
               ),
             ),
           ],
+        ),
         ),
       ),
     );

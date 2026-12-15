@@ -28,7 +28,6 @@ class _CatatPengambilanPageState extends State<CatatPengambilanPage> {
   final TextEditingController _catatanController = TextEditingController();
 
   File? _selectedImage;
-  bool _useDemoImage = false;
   bool _isSubmitting = false;
 
   final List<String> _quickVolumes = [
@@ -64,7 +63,6 @@ class _CatatPengambilanPageState extends State<CatatPengambilanPage> {
       if (pickedFile != null) {
         setState(() {
           _selectedImage = File(pickedFile.path);
-          _useDemoImage = false;
         });
       }
     } catch (e) {
@@ -114,9 +112,6 @@ class _CatatPengambilanPageState extends State<CatatPengambilanPage> {
             _selectedImage!.path,
           ),
         );
-      } else if (_useDemoImage) {
-        request.fields['foto_bukti'] =
-            'https://images.unsplash.com/photo-1532996122724-e3c354a0b15b?auto=format&fit=crop&w=600&q=80';
       }
 
       final streamedResponse = await request.send();
@@ -664,35 +659,6 @@ class _CatatPengambilanPageState extends State<CatatPengambilanPage> {
                         ),
                       ),
                       const SizedBox(height: 12),
-                    ] else if (_useDemoImage) ...[
-                      Container(
-                        height: 140,
-                        width: double.infinity,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFECFDF5),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: const Color(0xFFA7F3D0)),
-                        ),
-                        child: const Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              Icons.check_circle_outline,
-                              color: Color(0xFF059669),
-                              size: 40,
-                            ),
-                            SizedBox(height: 6),
-                            Text(
-                              'Foto Bukti Demo Aktif',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                color: Color(0xFF059669),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 12),
                     ],
                     Row(
                       children: [
@@ -726,29 +692,6 @@ class _CatatPengambilanPageState extends State<CatatPengambilanPage> {
                           ),
                         ),
                       ],
-                    ),
-                    const SizedBox(height: 6),
-                    TextButton.icon(
-                      onPressed: () {
-                        setState(() {
-                          _useDemoImage = !_useDemoImage;
-                          if (_useDemoImage) _selectedImage = null;
-                        });
-                      },
-                      icon: Icon(
-                        _useDemoImage
-                            ? Icons.check_box
-                            : Icons.check_box_outline_blank,
-                        size: 18,
-                        color: const Color(0xFF059669),
-                      ),
-                      label: const Text(
-                        'Gunakan Foto Sampel (Mode Demo)',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Color(0xFF059669),
-                        ),
-                      ),
                     ),
                   ],
                 ),

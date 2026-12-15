@@ -38,7 +38,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
     final password = _passwordController.text;
     final noHp = _noHpController.text.trim();
 
-    if (nama.isEmpty || username.isEmpty || email.isEmpty || password.isEmpty) {
+    if (nama.isEmpty ||
+        username.isEmpty ||
+        email.isEmpty ||
+        password.isEmpty ||
+        noHp.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Silakan lengkapi seluruh data wajib bertanda bintang (*).'),
@@ -401,7 +405,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       icon: Icons.phone_outlined,
                       controller: _noHpController,
                       keyboardType: TextInputType.phone,
-                      isRequired: false,
+                      isRequired: true,
                     ),
                     const SizedBox(height: 10),
 
