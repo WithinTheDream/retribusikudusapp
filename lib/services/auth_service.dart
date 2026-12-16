@@ -45,6 +45,55 @@ class AuthService {
     return prefs.containsKey('token');
   }
 
+  /// Memvalidasi apakah token yang tersimpan masih aktif di server.
+  /// Mengembalikan `false` (dan menghapus sesi lokal) hanya jika server menolak dengan 401.
+  /// Jika perangkat sedang offline/timeout, tetap mengembalikan `true` agar mode offline tetap berjalan.
+  static Future<bool> validateSession() async {
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString('token');
+    if (token == null || token.isEmpty) return false;
+
+    try {
+      final response = await http
+          .get(
+            Uri.parse('${ApiClient.baseUrl}/profile'),
+            headers: {...ApiClient.headers, 'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(seconds: 5));
+
+      if (response.statusCode == 401) {
+        await prefs.clear();
+        return false;
+      }
+
+      if (response.statusCode == 200) {
+        final body = jsonDecode(response.body);
+        final u = body['data'];
+        if (u is Map<String, dynamic>) {
+          if (u['nama_lengkap'] != null) {
+            await prefs.setString('nama', u['nama_lengkap'].toString());
+          }
+          if (u['username'] != null) {
+            await prefs.setString('username', u['username'].toString());
+          }
+          if (u['email'] != null) {
+            await prefs.setString('email', u['email'].toString());
+          }
+          if (u['no_hp'] != null) {
+            await prefs.setString('no_hp', u['no_hp'].toString());
+          }
+          if (u['role'] != null) {
+            await prefs.setString('role', u['role'].toString());
+          }
+        }
+      }
+      return true;
+    } catch (_) {
+      // Offline / jaringan tidak tersedia -> biarkan tetap masuk agar fitur offline tetap bisa digunakan
+      return true;
+    }
+  }
+
   static Future<String?> getRole() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getString('role');

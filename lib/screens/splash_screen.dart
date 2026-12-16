@@ -24,7 +24,8 @@ class _SplashScreenState extends State<SplashScreen> {
 
     if (!mounted) return;
 
-    final loggedIn = await AuthService.isLoggedIn();
+    final hasToken = await AuthService.isLoggedIn();
+    final loggedIn = hasToken ? await AuthService.validateSession() : false;
 
     if (!mounted) return;
 
