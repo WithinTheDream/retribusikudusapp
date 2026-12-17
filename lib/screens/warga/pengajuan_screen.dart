@@ -12,7 +12,9 @@ import '../../services/auth_service.dart';
 import 'map_picker_page.dart';
 
 class PengajuanScreen extends StatefulWidget {
-  const PengajuanScreen({super.key});
+  final Map<String, dynamic>? existingPengajuan;
+
+  const PengajuanScreen({super.key, this.existingPengajuan});
 
   @override
   State<PengajuanScreen> createState() => _PengajuanScreenState();
@@ -44,11 +46,51 @@ class _PengajuanScreenState extends State<PengajuanScreen> {
   int? _selectedKecamatanId;
   int? _selectedDesaId;
 
+  bool get _isEditMode => widget.existingPengajuan != null;
+
+  int? _parseInt(dynamic val) {
+    if (val is int) return val;
+    if (val is num) return val.toInt();
+    return int.tryParse(val?.toString() ?? '');
+  }
+
   @override
   void initState() {
     super.initState();
-    _loadUserInitialData();
+    if (_isEditMode) {
+      _prefillExistingPengajuan();
+    } else {
+      _loadUserInitialData();
+    }
     _fetchMasterData();
+  }
+
+  void _prefillExistingPengajuan() {
+    final p = widget.existingPengajuan!;
+    _nikController.text = p['nik']?.toString() ?? '';
+    _namaLengkapController.text = p['nama_lengkap']?.toString() ?? '';
+    _noHpController.text = p['no_hp']?.toString() ?? '';
+    _namaUsahaController.text = p['nama_usaha']?.toString() ?? '';
+    _alamatController.text = p['alamat']?.toString() ?? '';
+    _rtController.text = p['rt']?.toString() ?? '';
+    _rwController.text = p['rw']?.toString() ?? '';
+
+    _selectedJenisRetribusiId =
+        _parseInt(p['jenis_retribusi_id']) ??
+        _parseInt(p['jenis_retribusi']?['id']);
+    _selectedKecamatanId =
+        _parseInt(p['kecamatan_id']) ?? _parseInt(p['kecamatan']?['id']);
+    _selectedDesaId = _parseInt(p['desa_id']) ?? _parseInt(p['desa']?['id']);
+
+    final lat = double.tryParse((p['latitude'] ?? p['lat'])?.toString() ?? '');
+    final lng = double.tryParse(
+      (p['longitude'] ?? p['lokasi_long'])?.toString() ?? '',
+    );
+    if (lat != null && lng != null) {
+      _pinnedLocation = LatLng(lat, lng);
+      _koordinatController.text =
+          '${lat.toStringAsFixed(6)}, ${lng.toStringAsFixed(6)}';
+    }
   }
 
   @override
@@ -103,6 +145,12 @@ class _PengajuanScreenState extends State<PengajuanScreen> {
             _kecamatans = dataKec;
             _isLoadingMaster = false;
           });
+          if (_isEditMode && _selectedKecamatanId != null) {
+            await _fetchDesa(
+              _selectedKecamatanId!,
+              preserveDesaId: _selectedDesaId,
+            );
+          }
         }
       } else {
         if (mounted) {
@@ -124,10 +172,10 @@ class _PengajuanScreenState extends State<PengajuanScreen> {
     }
   }
 
-  Future<void> _fetchDesa(int kecamatanId) async {
+  Future<void> _fetchDesa(int kecamatanId, {int? preserveDesaId}) async {
     setState(() {
       _desas = [];
-      _selectedDesaId = null;
+      _selectedDesaId = preserveDesaId;
     });
 
     try {
@@ -138,7 +186,13 @@ class _PengajuanScreenState extends State<PengajuanScreen> {
       if (resDesa.statusCode == 200) {
         final data = json.decode(resDesa.body)['data'] ?? [];
         if (mounted) {
-          setState(() => _desas = data);
+          setState(() {
+            _desas = data;
+            if (preserveDesaId != null &&
+                !_desas.any((d) => _parseInt(d['id']) == preserveDesaId)) {
+              _selectedDesaId = null;
+            }
+          });
         }
       }
     } catch (_) {}
@@ -348,7 +402,7 @@ class _PengajuanScreenState extends State<PengajuanScreen> {
       return;
     }
 
-    if (_ktpImageFile == null) {
+    if (!_isEditMode && _ktpImageFile == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Silakan upload foto KTP terlebih dahulu!')),
       );
@@ -359,7 +413,11 @@ class _PengajuanScreenState extends State<PengajuanScreen> {
 
     try {
       final token = await AuthService.getToken();
-      final url = Uri.parse('${ApiClient.baseUrl}/warga/pengajuan');
+      final endpointPath =
+          _isEditMode
+              ? '/warga/pengajuan/${widget.existingPengajuan!['id']}/perbaiki'
+              : '/warga/pengajuan';
+      final url = Uri.parse('${ApiClient.baseUrl}$endpointPath');
 
       final request = http.MultipartRequest('POST', url);
       request.headers.addAll({
@@ -380,28 +438,34 @@ class _PengajuanScreenState extends State<PengajuanScreen> {
       request.fields['longitude'] = longVal.toString();
       request.fields['no_hp'] = _noHpController.text.trim();
 
-      // Unggah Dokumen KTP
-      if (kIsWeb) {
-        final bytes = await _ktpImageFile!.readAsBytes();
-        request.files.add(
-          http.MultipartFile.fromBytes(
-            'dokumen[KTP]',
-            bytes,
-            filename: _ktpImageFile!.name,
-          ),
-        );
-      } else {
-        request.files.add(
-          await http.MultipartFile.fromPath(
-            'dokumen[KTP]',
-            _ktpImageFile!.path,
-            filename: _ktpImageFile!.name,
-          ),
-        );
+      // Unggah Dokumen KTP (wajib untuk pengajuan baru; opsional saat perbaikan)
+      if (_ktpImageFile != null) {
+        if (kIsWeb) {
+          final bytes = await _ktpImageFile!.readAsBytes();
+          request.files.add(
+            http.MultipartFile.fromBytes(
+              'dokumen[KTP]',
+              bytes,
+              filename: _ktpImageFile!.name,
+            ),
+          );
+        } else {
+          request.files.add(
+            await http.MultipartFile.fromPath(
+              'dokumen[KTP]',
+              _ktpImageFile!.path,
+              filename: _ktpImageFile!.name,
+            ),
+          );
+        }
       }
 
       final streamedResponse = await request.send();
       final response = await http.Response.fromStream(streamedResponse);
+      if (response.statusCode == 401 || response.statusCode == 403) {
+        await ApiClient.handleAuthStatusCode(response.statusCode);
+        return;
+      }
       final data = json.decode(response.body);
 
       if (!mounted) return;
@@ -579,7 +643,12 @@ class _PengajuanScreenState extends State<PengajuanScreen> {
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
-        title: const Text('Pendaftaran Objek Retribusi', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+        title: Text(
+          _isEditMode
+              ? 'Perbaiki & Ajukan Ulang'
+              : 'Pendaftaran Objek Retribusi',
+          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+        ),
         backgroundColor: Colors.white,
         foregroundColor: const Color(0xFF1E293B),
         elevation: 0,
@@ -595,29 +664,79 @@ class _PengajuanScreenState extends State<PengajuanScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // Banner Info
-                  Container(
-                    margin: const EdgeInsets.only(bottom: 16),
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFEFF6FF),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0xFFBFDBFE)),
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: const [
-                        Icon(Icons.info_outline, color: Color(0xFF2563EB), size: 20),
-                        SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            'Lengkapi formulir di bawah ini untuk pendaftaran wajib retribusi sampah resmi Kabupaten Kudus.',
-                            style: TextStyle(fontSize: 12.5, color: Color(0xFF1E40AF), height: 1.4),
+                  // Banner Info / Catatan Perbaikan
+                  if (_isEditMode &&
+                      (widget.existingPengajuan?['catatan_admin']?.toString() ??
+                              '')
+                          .isNotEmpty)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 16),
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFFBEB),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFF59E0B)),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Icon(
+                            Icons.warning_amber_rounded,
+                            color: Color(0xFFD97706),
+                            size: 22,
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Catatan Perbaikan dari Admin',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF92400E),
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  widget.existingPengajuan!['catatan_admin']
+                                      .toString(),
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    color: Color(0xFF78350F),
+                                    height: 1.4,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  else
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 16),
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEFF6FF),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFBFDBFE)),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: const [
+                          Icon(Icons.info_outline, color: Color(0xFF2563EB), size: 20),
+                          SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'Lengkapi formulir di bawah ini untuk pendaftaran wajib retribusi sampah resmi Kabupaten Kudus.',
+                              style: TextStyle(fontSize: 12.5, color: Color(0xFF1E40AF), height: 1.4),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
 
                   // STEP 1: IDENTITAS PEMOHON
                   _buildCardWrapper(
@@ -978,21 +1097,26 @@ class _PengajuanScreenState extends State<PengajuanScreen> {
                                 border: Border.all(color: const Color(0xFFCBD5E1), style: BorderStyle.solid),
                               ),
                               child: Column(
-                                children: const [
-                                  CircleAvatar(
+                                children: [
+                                  const CircleAvatar(
                                     radius: 26,
                                     backgroundColor: Color(0xFFE2E8F0),
                                     child: Icon(Icons.add_a_photo_outlined, color: Color(0xFF475569), size: 26),
                                   ),
-                                  SizedBox(height: 12),
+                                  const SizedBox(height: 12),
                                   Text(
-                                    'Pilih / Ambil Foto KTP',
-                                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF1E293B)),
+                                    _isEditMode
+                                        ? 'Ganti Foto KTP (Opsional)'
+                                        : 'Pilih / Ambil Foto KTP',
+                                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF1E293B)),
                                   ),
-                                  SizedBox(height: 4),
+                                  const SizedBox(height: 4),
                                   Text(
-                                    'Format JPG/PNG, pastikan teks KTP terbaca jelas',
-                                    style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                                    _isEditMode
+                                        ? 'Dokumen KTP sebelumnya tetap tersimpan aman jika tidak diganti'
+                                        : 'Format JPG/PNG, pastikan teks KTP terbaca jelas',
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
                                   ),
                                 ],
                               ),
@@ -1062,9 +1186,11 @@ class _PengajuanScreenState extends State<PengajuanScreen> {
                             width: 22,
                             child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5),
                           )
-                        : const Text(
-                            'KIRIM PENGAJUAN SEKARANG',
-                            style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, letterSpacing: 0.5),
+                        : Text(
+                            _isEditMode
+                                ? 'KIRIM PERBAIKAN PENGAJUAN'
+                                : 'KIRIM PENGAJUAN SEKARANG',
+                            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, letterSpacing: 0.5),
                           ),
                   ),
                   const SizedBox(height: 32),

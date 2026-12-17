@@ -21,6 +21,7 @@ class _ProfilePageState extends State<ProfilePage> {
   String _nama = '';
   String _role = '';
   String _email = '';
+  String _noHp = '';
   bool _isWajibRetribusiActive = false;
   bool _hasWajibRetribusiProfile = false;
   bool _isLoadingStatus = true;
@@ -39,7 +40,38 @@ class _ProfilePageState extends State<ProfilePage> {
       _nama = prefs.getString('nama') ?? 'Pengguna';
       _role = prefs.getString('role') ?? 'user';
       _email = prefs.getString('email') ?? '';
+      _noHp = prefs.getString('no_hp') ?? '';
     });
+
+    if (token != null && token.isNotEmpty) {
+      // Ambil profil user terbaru untuk Warga maupun Petugas
+      try {
+        final profileRes = await ApiClient.get('/profile');
+        if (profileRes.statusCode == 200) {
+          final decoded = json.decode(profileRes.body);
+          final user = decoded['data']?['user'] ?? decoded['data'];
+          if (user is Map<String, dynamic> && mounted) {
+            final apiNama = user['nama_lengkap']?.toString();
+            final apiEmail = user['email']?.toString();
+            final apiNoHp = user['no_hp']?.toString();
+            setState(() {
+              if (apiNama != null && apiNama.isNotEmpty) _nama = apiNama;
+              if (apiEmail != null && apiEmail.isNotEmpty) _email = apiEmail;
+              if (apiNoHp != null) _noHp = apiNoHp;
+            });
+            if (apiNama != null && apiNama.isNotEmpty) {
+              await prefs.setString('nama', apiNama);
+            }
+            if (apiEmail != null && apiEmail.isNotEmpty) {
+              await prefs.setString('email', apiEmail);
+            }
+            if (apiNoHp != null) {
+              await prefs.setString('no_hp', apiNoHp);
+            }
+          }
+        }
+      } catch (_) {}
+    }
 
     if (_role.toLowerCase() != 'petugas' && token != null && token.isNotEmpty) {
       try {
@@ -86,6 +118,256 @@ class _ProfilePageState extends State<ProfilePage> {
         });
       }
     }
+  }
+
+  void _showEditProfileSheet() {
+    final namaController = TextEditingController(text: _nama);
+    final emailController = TextEditingController(text: _email);
+    final noHpController = TextEditingController(text: _noHp);
+    bool isSaving = false;
+    String? errorMsg;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            return Padding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.of(ctx).viewInsets.bottom,
+              ),
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+                ),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 40,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFCBD5E1),
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      const Text(
+                        'Edit Profil Saya',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF0F172A),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Perbarui nama lengkap, email, dan nomor HP aktif Anda.',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: Color(0xFF64748B),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      if (errorMsg != null) ...[
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFEF2F2),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: const Color(0xFFFECACA)),
+                          ),
+                          child: Text(
+                            errorMsg!,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              color: Color(0xFFB91C1C),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+                      TextField(
+                        controller: namaController,
+                        textCapitalization: TextCapitalization.words,
+                        decoration: const InputDecoration(
+                          labelText: 'Nama Lengkap*',
+                          prefixIcon: Icon(Icons.person_outline),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.all(Radius.circular(10)),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: emailController,
+                        keyboardType: TextInputType.emailAddress,
+                        decoration: const InputDecoration(
+                          labelText: 'Alamat Email*',
+                          prefixIcon: Icon(Icons.email_outlined),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.all(Radius.circular(10)),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: noHpController,
+                        keyboardType: TextInputType.phone,
+                        decoration: const InputDecoration(
+                          labelText: 'Nomor HP / WhatsApp*',
+                          hintText: 'Contoh: 081234567890',
+                          prefixIcon: Icon(Icons.phone_android_outlined),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.all(Radius.circular(10)),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                      ElevatedButton(
+                        onPressed:
+                            isSaving
+                                ? null
+                                : () async {
+                                  final nama = namaController.text.trim();
+                                  final email = emailController.text.trim();
+                                  final noHp = noHpController.text.trim();
+
+                                  if (nama.isEmpty ||
+                                      email.isEmpty ||
+                                      noHp.length < 8) {
+                                    setSheetState(() {
+                                      errorMsg =
+                                          'Nama lengkap, email valid, dan nomor HP (min. 8 karakter) wajib diisi.';
+                                    });
+                                    return;
+                                  }
+
+                                  setSheetState(() {
+                                    isSaving = true;
+                                    errorMsg = null;
+                                  });
+
+                                  try {
+                                    final response = await ApiClient.put(
+                                      '/profile',
+                                      body: json.encode({
+                                        'nama_lengkap': nama,
+                                        'email': email,
+                                        'no_hp': noHp,
+                                      }),
+                                    );
+                                    final decoded = json.decode(response.body);
+                                    if (response.statusCode == 200 &&
+                                        decoded['success'] == true) {
+                                      final updated =
+                                          decoded['data']?['user'] ??
+                                          decoded['data'];
+                                      final newNama =
+                                          updated?['nama_lengkap']
+                                              ?.toString() ??
+                                          nama;
+                                      final newEmail =
+                                          updated?['email']?.toString() ??
+                                          email;
+                                      final newNoHp =
+                                          updated?['no_hp']?.toString() ?? noHp;
+
+                                      final prefs =
+                                          await SharedPreferences.getInstance();
+                                      await prefs.setString('nama', newNama);
+                                      await prefs.setString('email', newEmail);
+                                      await prefs.setString('no_hp', newNoHp);
+
+                                      if (mounted) {
+                                        setState(() {
+                                          _nama = newNama;
+                                          _email = newEmail;
+                                          _noHp = newNoHp;
+                                        });
+                                      }
+                                      if (ctx.mounted) Navigator.pop(ctx);
+                                      if (mounted) {
+                                        ScaffoldMessenger.of(
+                                          context,
+                                        ).showSnackBar(
+                                          const SnackBar(
+                                            content: Text(
+                                              '✓ Profil berhasil diperbarui.',
+                                            ),
+                                            backgroundColor: Color(0xFF059669),
+                                          ),
+                                        );
+                                      }
+                                    } else {
+                                      String msg =
+                                          decoded['message']?.toString() ??
+                                          'Gagal memperbarui profil.';
+                                      if (decoded['errors'] is Map) {
+                                        final errs =
+                                            (decoded['errors'] as Map).values
+                                                .expand(
+                                                  (v) =>
+                                                      v is List ? v : [v],
+                                                )
+                                                .join(', ');
+                                        if (errs.isNotEmpty) msg = errs;
+                                      }
+                                      setSheetState(() {
+                                        isSaving = false;
+                                        errorMsg = msg;
+                                      });
+                                    }
+                                  } catch (e) {
+                                    setSheetState(() {
+                                      isSaving = false;
+                                      errorMsg =
+                                          ApiClient.isNetworkException(e)
+                                              ? 'Tidak dapat terhubung ke server.'
+                                              : 'Terjadi kesalahan saat menyimpan profil.';
+                                    });
+                                  }
+                                },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF059669),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        child:
+                            isSaving
+                                ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                    color: Colors.white,
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                                : const Text(
+                                  'SIMPAN PERUBAHAN',
+                                  style: TextStyle(fontWeight: FontWeight.bold),
+                                ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
   }
 
   Future<void> _confirmLogout() async {
@@ -197,10 +479,48 @@ class _ProfilePageState extends State<ProfilePage> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    isPetugas ? 'Petugas Lapangan Kudus' : (_email.isNotEmpty ? _email : 'Wajib Retribusi Warga'),
+                    _email.isNotEmpty
+                        ? _email
+                        : (isPetugas
+                            ? 'Petugas Lapangan Kudus'
+                            : 'Wajib Retribusi Warga'),
                     style: const TextStyle(
                       fontSize: 13,
                       color: Color(0xFF64748B),
+                    ),
+                  ),
+                  if (_noHp.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      _noHp,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFF64748B),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: _showEditProfileSheet,
+                    icon: const Icon(Icons.edit_outlined, size: 16),
+                    label: const Text(
+                      'Edit Profil',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFF047857),
+                      side: const BorderSide(color: Color(0xFFA7F3D0)),
+                      backgroundColor: const Color(0xFFECFDF5),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 6,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20),
+                      ),
                     ),
                   ),
                   const SizedBox(height: 14),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'dart:convert';
 import '../../core/api_client.dart';
 import '../../utils/formatters.dart';
+import '../warga/pengajuan_screen.dart';
 
 class StatusPengajuanPage extends StatefulWidget {
   const StatusPengajuanPage({super.key});
@@ -92,11 +93,30 @@ class _StatusPengajuanPageState extends State<StatusPengajuanPage> {
     }
   }
 
+  bool _canResubmit(String status) {
+    final lower = status.toLowerCase();
+    return lower == 'perbaikan' || lower == 'ditolak';
+  }
+
+  Future<void> _openPerbaiki(Map<String, dynamic> pengajuan) async {
+    final updated = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PengajuanScreen(existingPengajuan: pengajuan),
+      ),
+    );
+    if (updated == true && mounted) {
+      setState(() => _isLoading = true);
+      await _fetchStatus();
+    }
+  }
+
   void _showDetailDialog(Map<String, dynamic> p) {
     final status = p['status_pengajuan']?.toString() ?? 'menunggu';
     final color = _getStatusColor(status);
     final tgl = AppFormatters.formatTanggal(p['created_at']);
     final catatan = p['catatan_admin']?.toString() ?? '';
+    final canResubmit = _canResubmit(status);
 
     showModalBottomSheet(
       context: context,
@@ -159,13 +179,43 @@ class _StatusPengajuanPageState extends State<StatusPengajuanPage> {
             _buildDetailRow('Wilayah:', 'Kec. ${p['kecamatan']?['kecamatan'] ?? "-"}, Desa ${p['desa']?['desa'] ?? "-"}'),
             _buildDetailRow('Alamat:', '${p['alamat'] ?? "-"} (RT ${p['rt'] ?? "-"} / RW ${p['rw'] ?? "-"})'),
             const SizedBox(height: 20),
+            if (canResubmit) ...[
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _openPerbaiki(p);
+                  },
+                  icon: const Icon(Icons.edit_document, size: 18),
+                  label: const Text(
+                    'Perbaiki & Ajukan Ulang',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFD97706),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
             SizedBox(
               width: double.infinity,
               child: ElevatedButton(
                 onPressed: () => Navigator.pop(ctx),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF059669),
-                  foregroundColor: Colors.white,
+                  backgroundColor:
+                      canResubmit
+                          ? const Color(0xFFF1F5F9)
+                          : const Color(0xFF059669),
+                  foregroundColor:
+                      canResubmit ? const Color(0xFF334155) : Colors.white,
+                  elevation: canResubmit ? 0 : 1,
                   padding: const EdgeInsets.symmetric(vertical: 14),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 ),
@@ -340,6 +390,29 @@ class _StatusPengajuanPageState extends State<StatusPengajuanPage> {
                                     ],
                                   ),
                                   const Divider(height: 22, color: Color(0xFFF1F5F9)),
+                                  if ((p['catatan_admin']?.toString() ?? '')
+                                      .isNotEmpty) ...[
+                                    Container(
+                                      width: double.infinity,
+                                      margin: const EdgeInsets.only(bottom: 10),
+                                      padding: const EdgeInsets.all(10),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFFFFBEB),
+                                        borderRadius: BorderRadius.circular(10),
+                                        border: Border.all(
+                                          color: const Color(0xFFFDE68A),
+                                        ),
+                                      ),
+                                      child: Text(
+                                        'Catatan Admin: ${p['catatan_admin']}',
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          color: Color(0xFF92400E),
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                   Row(
                                     children: [
                                       const Icon(Icons.info_outline, size: 14, color: Color(0xFF94A3B8)),
@@ -355,6 +428,44 @@ class _StatusPengajuanPageState extends State<StatusPengajuanPage> {
                                       const Icon(Icons.chevron_right, size: 16, color: Color(0xFF2563EB)),
                                     ],
                                   ),
+                                  if (_canResubmit(statusStr)) ...[
+                                    const SizedBox(height: 12),
+                                    SizedBox(
+                                      width: double.infinity,
+                                      child: OutlinedButton.icon(
+                                        onPressed: () => _openPerbaiki(
+                                          Map<String, dynamic>.from(p as Map),
+                                        ),
+                                        icon: const Icon(
+                                          Icons.edit_document,
+                                          size: 16,
+                                        ),
+                                        label: const Text(
+                                          'Perbaiki & Ajukan Ulang',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 12.5,
+                                          ),
+                                        ),
+                                        style: OutlinedButton.styleFrom(
+                                          foregroundColor: const Color(
+                                            0xFFB45309,
+                                          ),
+                                          backgroundColor: const Color(
+                                            0xFFFFFBEB,
+                                          ),
+                                          side: const BorderSide(
+                                            color: Color(0xFFF59E0B),
+                                          ),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(
+                                              10,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ],
                               ),
                             ),
