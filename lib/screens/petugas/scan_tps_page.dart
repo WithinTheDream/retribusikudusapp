@@ -2,10 +2,18 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import '../../core/api_client.dart';
+import '../../utils/rute_helper.dart';
 import 'catat_pengambilan_page.dart';
 
 class ScanTpsPage extends StatefulWidget {
-  const ScanTpsPage({super.key});
+  final int? tpsId;
+  final String? tpsName;
+
+  const ScanTpsPage({
+    super.key,
+    this.tpsId,
+    this.tpsName,
+  });
 
   @override
   State<ScanTpsPage> createState() => _ScanTpsPageState();
@@ -22,6 +30,7 @@ class _ScanTpsPageState extends State<ScanTpsPage> {
   bool _isTorchOn = false;
   List<Map<String, dynamic>> _dynamicWargaList = [];
   bool _isLoadingDynamicWarga = false;
+  String? _manualLoadError;
 
   @override
   void initState() {
@@ -31,28 +40,47 @@ class _ScanTpsPageState extends State<ScanTpsPage> {
 
   Future<void> _fetchDynamicWargaList() async {
     if (!mounted) return;
-    setState(() => _isLoadingDynamicWarga = true);
+    setState(() {
+      _isLoadingDynamicWarga = true;
+      _manualLoadError = null;
+    });
     try {
+      String path = '/petugas/rute-warga';
+      if (widget.tpsId != null) {
+        path += '?tps_id=${widget.tpsId}';
+      }
       final response = await ApiClient.get(
-        '/petugas/rute-warga',
-        timeout: const Duration(seconds: 8),
+        path,
+        timeout: const Duration(seconds: 10),
       );
 
+      if (!mounted) return;
+
       if (response.statusCode == 200) {
-        final body = json.decode(response.body);
+        final body = json.decode(response.body) as Map<String, dynamic>;
         if (body['success'] == true && body['data'] is List) {
-          if (mounted) {
-            setState(() {
-              _dynamicWargaList = List<Map<String, dynamic>>.from(body['data']);
-              _isLoadingDynamicWarga = false;
-            });
-            return;
-          }
+          final parsed = (body['data'] as List)
+              .map((e) => Map<String, dynamic>.from(e as Map))
+              .toList();
+          setState(() {
+            _dynamicWargaList = RuteHelper.sortWargaByPriority(parsed);
+            _isLoadingDynamicWarga = false;
+          });
+          return;
         }
       }
-    } catch (_) {}
-    if (mounted) {
-      setState(() => _isLoadingDynamicWarga = false);
+      setState(() {
+        _manualLoadError = 'Gagal memuat daftar warga rute (HTTP ${response.statusCode}).';
+        _isLoadingDynamicWarga = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _manualLoadError = ApiClient.isNetworkException(e)
+            ? 'Koneksi internet tidak tersedia.'
+            : 'Gagal memuat daftar warga.';
+        _isLoadingDynamicWarga = false;
+      });
     }
   }
 
@@ -78,62 +106,44 @@ class _ScanTpsPageState extends State<ScanTpsPage> {
     setState(() => _isProcessing = true);
 
     try {
+      final payload = <String, dynamic>{
+        'qr_code': qrCode,
+        if (widget.tpsId != null) 'tps_id': widget.tpsId,
+      };
       final response = await ApiClient.post(
         '/petugas/scan-qr',
-        body: json.encode({'qr_code': qrCode}),
+        body: json.encode(payload),
       );
 
       if (!mounted) return;
 
       if (response.statusCode == 200) {
-        final resData = json.decode(response.body);
+        final resData = json.decode(response.body) as Map<String, dynamic>;
         final target = resData['target']?.toString() ?? 'tps';
+        final data = resData['data'] as Map<String, dynamic>? ?? {};
 
         if (target == 'warga') {
-          // QR milik stiker tempat sampah / tong sampah warga
-          final wargaData = resData['data']?['warga'] as Map<String, dynamic>?;
-          final tpsData = resData['data']?['tps'] as Map<String, dynamic>?;
-          final peringatan = resData['data']?['peringatan_siklus'] as String?;
+          final wargaData = data['warga'] as Map<String, dynamic>?;
+          final tpsData = data['tps'] as Map<String, dynamic>?;
+          final sudahHariIni = data['sudah_diambil_hari_ini'] == true;
+          final peringatan = data['peringatan_siklus']?.toString();
+          final sesuaiTps = data['sesuai_tps_rute'] != false;
 
           if (wargaData != null) {
-            if (peringatan != null) {
-              final proceed = await showDialog<bool>(
-                context: context,
-                builder: (ctx) => AlertDialog(
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                  title: const Row(
-                    children: [
-                      Icon(Icons.info_outline, color: Color(0xFFD97706)),
-                      SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Sampah Sudah Diambil',
-                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                    ],
-                  ),
-                  content: Text(
-                    peringatan,
-                    style: const TextStyle(fontSize: 13, height: 1.4),
-                  ),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(ctx, false),
-                      child: const Text('Batal'),
-                    ),
-                    ElevatedButton(
-                      onPressed: () => Navigator.pop(ctx, true),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF059669),
-                        foregroundColor: Colors.white,
-                      ),
-                      child: const Text('Tetap Catat'),
-                    ),
-                  ],
-                ),
+            if (sudahHariIni) {
+              await _showAlreadyPickedDialog(
+                peringatan ?? 'Pengambilan sampah rumah ini pada hari ini sudah tercatat.',
               );
+              if (mounted) setState(() => _isProcessing = false);
+              return;
+            }
 
+            if (!sesuaiTps && widget.tpsName != null) {
+              final proceed = await _showDifferentTpsWarning(
+                wargaData['nama_lengkap']?.toString() ?? 'Warga',
+                tpsData?['nama_tps']?.toString() ?? 'TPS lain',
+                widget.tpsName!,
+              );
               if (proceed != true) {
                 if (mounted) setState(() => _isProcessing = false);
                 return;
@@ -146,7 +156,10 @@ class _ScanTpsPageState extends State<ScanTpsPage> {
               context,
               MaterialPageRoute(
                 builder: (context) => CatatPengambilanPage(
-                  tps: tpsData ?? {},
+                  tps: tpsData ??
+                      (widget.tpsId != null
+                          ? {'id': widget.tpsId, 'nama_tps': widget.tpsName}
+                          : {}),
                   warga: wargaData,
                   scannedQr: qrCode,
                 ),
@@ -162,10 +175,18 @@ class _ScanTpsPageState extends State<ScanTpsPage> {
             return;
           }
         } else {
-          // Fallback: QR milik TPS penampungan
-          final tpsData = resData['data']?['tps'] as Map<String, dynamic>?;
+          final tpsData = data['tps'] as Map<String, dynamic>?;
+          final sudahHariIni = data['sudah_diambil_hari_ini'] == true;
 
           if (tpsData != null) {
+            if (sudahHariIni) {
+              await _showAlreadyPickedDialog(
+                'Pengambilan langsung untuk ${tpsData['nama_tps'] ?? 'TPS ini'} pada hari ini sudah tercatat.',
+              );
+              if (mounted) setState(() => _isProcessing = false);
+              return;
+            }
+
             final result = await Navigator.push(
               context,
               MaterialPageRoute(
@@ -187,9 +208,14 @@ class _ScanTpsPageState extends State<ScanTpsPage> {
         }
       }
 
-      final errorRes = json.decode(response.body);
-      final errorMsg = errorRes['message'] ??
+      String errorMsg =
           'QR Code tidak dikenali sebagai stiker tempat sampah warga / TPS Kudus.';
+      try {
+        final errorRes = json.decode(response.body) as Map<String, dynamic>;
+        if (errorRes['message'] != null) {
+          errorMsg = errorRes['message'].toString();
+        }
+      } catch (_) {}
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -205,7 +231,11 @@ class _ScanTpsPageState extends State<ScanTpsPage> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Terjadi kesalahan verifikasi: $e'),
+          content: Text(
+            ApiClient.isNetworkException(e)
+                ? 'Koneksi terputus saat memverifikasi QR.'
+                : 'Terjadi kesalahan verifikasi QR.',
+          ),
           backgroundColor: const Color(0xFFDC2626),
         ),
       );
@@ -214,10 +244,109 @@ class _ScanTpsPageState extends State<ScanTpsPage> {
     }
   }
 
-  void _showDemoQrSelector() {
+  Future<void> _showAlreadyPickedDialog(String message) async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Row(
+          children: [
+            Icon(Icons.check_circle_outline, color: Color(0xFF059669)),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Sudah Tercatat Hari Ini',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+        ),
+        content: Text(message, style: const TextStyle(fontSize: 13, height: 1.4)),
+        actions: [
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF059669),
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Mengerti'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<bool?> _showDifferentTpsWarning(
+    String wargaName,
+    String wargaTpsName,
+    String routeTpsName,
+  ) {
+    return showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Row(
+          children: [
+            Icon(Icons.info_outline, color: Color(0xFFD97706)),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Zona TPS Berbeda',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          '$wargaName terdaftar di $wargaTpsName, bukan di zona $routeTpsName. '
+          'Warga ini tetap berada di wilayah tugas Anda. Lanjutkan pencatatan?',
+          style: const TextStyle(fontSize: 13, height: 1.4),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF059669),
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Lanjutkan'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openManualWargaCatat(Map<String, dynamic> warga) async {
+    final targetTps = <String, dynamic>{
+      'id': widget.tpsId ?? warga['tps_id'],
+      'nama_tps': widget.tpsName ?? warga['nama_tps'] ?? warga['tps_nama'] ?? '-',
+    };
+    final result = await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => CatatPengambilanPage(
+          tps: targetTps,
+          warga: warga,
+          // scannedQr null -> metode_verifikasi = 'manual', tetap lewat validasi wilayah & anti-duplikat backend!
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (result == true) {
+      Navigator.pop(context, true);
+    }
+  }
+
+  void _showManualWargaSelector() {
     if (_dynamicWargaList.isEmpty && !_isLoadingDynamicWarga) {
       _fetchDynamicWargaList();
     }
+
+    String query = '';
 
     showModalBottomSheet(
       context: context,
@@ -227,11 +356,11 @@ class _ScanTpsPageState extends State<ScanTpsPage> {
       ),
       builder: (ctx) => StatefulBuilder(
         builder: (modalContext, setModalState) {
-          final items = _dynamicWargaList;
+          final items = RuteHelper.filterManualWarga(_dynamicWargaList, query);
           return DraggableScrollableSheet(
-            initialChildSize: 0.65,
-            minChildSize: 0.4,
-            maxChildSize: 0.9,
+            initialChildSize: 0.72,
+            minChildSize: 0.45,
+            maxChildSize: 0.92,
             expand: false,
             builder: (_, scrollController) => Column(
               children: [
@@ -245,19 +374,33 @@ class _ScanTpsPageState extends State<ScanTpsPage> {
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
                   child: Row(
                     children: [
-                      const Icon(Icons.qr_code_2, color: Color(0xFF059669)),
+                      const Icon(Icons.list_alt_rounded, color: Color(0xFF059669)),
                       const SizedBox(width: 8),
-                      const Expanded(
-                        child: Text(
-                          'Pilih Warga dari Rute Aktif',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFF0F172A),
-                          ),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Pilih Warga Secara Manual',
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF0F172A),
+                              ),
+                            ),
+                            if (widget.tpsName != null)
+                              Text(
+                                'Zona: ${widget.tpsName}',
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  color: Color(0xFF047857),
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                          ],
                         ),
                       ),
                       IconButton(
@@ -265,9 +408,16 @@ class _ScanTpsPageState extends State<ScanTpsPage> {
                             ? const SizedBox(
                                 width: 16,
                                 height: 16,
-                                child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF059669)),
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Color(0xFF059669),
+                                ),
                               )
-                            : const Icon(Icons.refresh, size: 20, color: Color(0xFF059669)),
+                            : const Icon(
+                                Icons.refresh,
+                                size: 20,
+                                color: Color(0xFF059669),
+                              ),
                         tooltip: 'Muat ulang data warga',
                         onPressed: _isLoadingDynamicWarga
                             ? null
@@ -281,12 +431,40 @@ class _ScanTpsPageState extends State<ScanTpsPage> {
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16.0),
-                  child: Text(
-                    _dynamicWargaList.isNotEmpty
-                        ? 'Daftar (${_dynamicWargaList.length} warga aktif dalam wilayah tugas Anda):'
-                        : 'Belum ada data warga aktif pada wilayah penugasan pengambilan Anda.',
-                    style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                  child: TextField(
+                    onChanged: (v) => setModalState(() => query = v),
+                    decoration: InputDecoration(
+                      hintText: 'Cari nama, kode WR, alamat, atau desa...',
+                      prefixIcon: const Icon(Icons.search, size: 20),
+                      isDense: true,
+                      filled: true,
+                      fillColor: const Color(0xFFF8FAFC),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                      ),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      _manualLoadError ??
+                          'Menampilkan ${items.length} dari ${_dynamicWargaList.length} warga dalam wilayah tugas Anda (tervalidasi server).',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: _manualLoadError != null
+                            ? const Color(0xFFDC2626)
+                            : const Color(0xFF64748B),
+                      ),
+                    ),
                   ),
                 ),
                 const Divider(),
@@ -294,6 +472,15 @@ class _ScanTpsPageState extends State<ScanTpsPage> {
                   const Expanded(
                     child: Center(
                       child: CircularProgressIndicator(color: Color(0xFF059669)),
+                    ),
+                  )
+                else if (items.isEmpty)
+                  const Expanded(
+                    child: Center(
+                      child: Text(
+                        'Data warga tidak ditemukan.',
+                        style: TextStyle(color: Color(0xFF64748B), fontSize: 13),
+                      ),
                     ),
                   )
                 else
@@ -304,27 +491,33 @@ class _ScanTpsPageState extends State<ScanTpsPage> {
                       separatorBuilder: (_, _) => const Divider(height: 1),
                       itemBuilder: (context, index) {
                         final rawItem = items[index];
-                        final qr = (rawItem['qr_code'] ?? rawItem['qr'])?.toString() ?? '';
-                        final nama = (rawItem['nama_lengkap'] ?? rawItem['nama'])?.toString() ?? 'Warga';
-                        final kode = rawItem['kode']?.toString() ?? '';
-                        final label = rawItem['label']?.toString();
-                        final alamatList = [
+                        final nama = (rawItem['nama_lengkap'] ?? 'Warga').toString();
+                        final kode = (rawItem['kode'] ?? '').toString();
+                        final status = RuteHelper.extractWargaStatus(rawItem);
+                        final isDoneToday = rawItem['sudah_diambil_hari_ini'] == true;
+                        final alamatParts = [
                           rawItem['alamat'],
                           rawItem['desa'] != null ? 'Desa ${rawItem['desa']}' : null,
-                          rawItem['kecamatan']
+                          rawItem['kecamatan'],
                         ].where((s) => s != null && s.toString().trim().isNotEmpty).toList();
-                        final alamat = alamatList.join(', ');
+
+                        final statusColor = switch (status) {
+                          'terlambat' => const Color(0xFFDC2626),
+                          'menunggu' => const Color(0xFFD97706),
+                          'sudah_diambil' => const Color(0xFF059669),
+                          _ => const Color(0xFF64748B),
+                        };
 
                         return ListTile(
-                          leading: Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFECFDF5),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: const Icon(
-                              Icons.home_outlined,
-                              color: Color(0xFF059669),
+                          leading: CircleAvatar(
+                            backgroundColor: statusColor.withValues(alpha: 0.14),
+                            child: Text(
+                              '${index + 1}',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: statusColor,
+                                fontSize: 13,
+                              ),
                             ),
                           ),
                           title: Row(
@@ -338,30 +531,30 @@ class _ScanTpsPageState extends State<ScanTpsPage> {
                                   ),
                                 ),
                               ),
-                              if (label != null)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFF1F5F9),
-                                    borderRadius: BorderRadius.circular(4),
-                                    border: Border.all(color: const Color(0xFFCBD5E1)),
-                                  ),
-                                  child: Text(
-                                    label,
-                                    style: const TextStyle(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w600,
-                                      color: Color(0xFF475569),
-                                    ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: statusColor.withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  RuteHelper.statusLabel(status),
+                                  style: TextStyle(
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.bold,
+                                    color: statusColor,
                                   ),
                                 ),
+                              ),
                             ],
                           ),
                           subtitle: Text(
                             [
                               if (kode.isNotEmpty) kode,
-                              if (alamat.isNotEmpty) alamat,
-                              qr,
+                              if (alamatParts.isNotEmpty) alamatParts.join(', '),
                             ].join(' • '),
                             style: const TextStyle(
                               fontSize: 12,
@@ -370,14 +563,24 @@ class _ScanTpsPageState extends State<ScanTpsPage> {
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                           ),
-                          trailing: const Icon(
-                            Icons.arrow_forward_ios,
-                            size: 14,
-                            color: Color(0xFF94A3B8),
+                          trailing: Icon(
+                            isDoneToday
+                                ? Icons.check_circle_rounded
+                                : Icons.arrow_forward_ios,
+                            size: isDoneToday ? 18 : 14,
+                            color: isDoneToday
+                                ? const Color(0xFF059669)
+                                : const Color(0xFF94A3B8),
                           ),
                           onTap: () {
                             Navigator.pop(ctx);
-                            _processQrCode(qr);
+                            if (isDoneToday) {
+                              _showAlreadyPickedDialog(
+                                '$nama sudah tercatat pengambilannya pada hari ini.',
+                              );
+                            } else {
+                              _openManualWargaCatat(rawItem);
+                            }
                           },
                         );
                       },
@@ -396,9 +599,19 @@ class _ScanTpsPageState extends State<ScanTpsPage> {
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
-        title: const Text(
-          'Scan QR Stiker Tempat Sampah Warga',
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Scan QR Pengambilan Sampah',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+            ),
+            if (widget.tpsName != null)
+              Text(
+                'Zona: ${widget.tpsName}',
+                style: const TextStyle(fontSize: 11, color: Colors.white70),
+              ),
+          ],
         ),
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
@@ -424,102 +637,36 @@ class _ScanTpsPageState extends State<ScanTpsPage> {
       ),
       body: Stack(
         children: [
-          // Kamera Pemindai QR
           MobileScanner(
             controller: _scannerController,
             onDetect: _handleBarcode,
           ),
-
-          // Custom Overlay Target Kotak Pemindai
           Center(
             child: Container(
               width: 260,
               height: 260,
               decoration: BoxDecoration(
-                border: Border.all(
-                  color: const Color(0xFF10B981),
-                  width: 3,
-                ),
+                border: Border.all(color: const Color(0xFF10B981), width: 3),
                 borderRadius: BorderRadius.circular(16),
-              ),
-              child: Stack(
-                children: [
-                  Positioned(
-                    top: 8,
-                    left: 8,
-                    child: Container(
-                      width: 20,
-                      height: 20,
-                      decoration: const BoxDecoration(
-                        border: Border(
-                          top: BorderSide(color: Colors.white, width: 3),
-                          left: BorderSide(color: Colors.white, width: 3),
-                        ),
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    top: 8,
-                    right: 8,
-                    child: Container(
-                      width: 20,
-                      height: 20,
-                      decoration: const BoxDecoration(
-                        border: Border(
-                          top: BorderSide(color: Colors.white, width: 3),
-                          right: BorderSide(color: Colors.white, width: 3),
-                        ),
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    bottom: 8,
-                    left: 8,
-                    child: Container(
-                      width: 20,
-                      height: 20,
-                      decoration: const BoxDecoration(
-                        border: Border(
-                          bottom: BorderSide(color: Colors.white, width: 3),
-                          left: BorderSide(color: Colors.white, width: 3),
-                        ),
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    bottom: 8,
-                    right: 8,
-                    child: Container(
-                      width: 20,
-                      height: 20,
-                      decoration: const BoxDecoration(
-                        border: Border(
-                          bottom: BorderSide(color: Colors.white, width: 3),
-                          right: BorderSide(color: Colors.white, width: 3),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
               ),
             ),
           ),
-
-          // Teks Instruksi di atas kotak
           Positioned(
-            top: 40,
+            top: 32,
             left: 20,
             right: 20,
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.6),
+                color: Colors.black.withValues(alpha: 0.65),
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: const Text(
-                'Arahkan kamera ke stiker QR Code di tong sampah atau dinding rumah pelanggan',
+              child: Text(
+                widget.tpsName != null
+                    ? 'Arahkan kamera ke stiker QR warga atau QR ${widget.tpsName}'
+                    : 'Arahkan kamera ke stiker QR Code rumah warga atau TPS resmi Kudus',
                 textAlign: TextAlign.center,
-                style: TextStyle(
+                style: const TextStyle(
                   color: Colors.white,
                   fontSize: 13,
                   fontWeight: FontWeight.w500,
@@ -527,8 +674,6 @@ class _ScanTpsPageState extends State<ScanTpsPage> {
               ),
             ),
           ),
-
-          // Loading Indicator saat memverifikasi
           if (_isProcessing)
             Container(
               color: Colors.black.withValues(alpha: 0.7),
@@ -539,7 +684,7 @@ class _ScanTpsPageState extends State<ScanTpsPage> {
                     CircularProgressIndicator(color: Color(0xFF10B981)),
                     SizedBox(height: 16),
                     Text(
-                      'Memverifikasi QR Tempat Sampah...',
+                      'Memverifikasi QR Code...',
                       style: TextStyle(
                         color: Colors.white,
                         fontWeight: FontWeight.bold,
@@ -549,44 +694,43 @@ class _ScanTpsPageState extends State<ScanTpsPage> {
                 ),
               ),
             ),
-
-          // Bagian Bawah: Tombol Simulasi Mode Demo / Input Manual
           Positioned(
-            bottom: 30,
+            bottom: 28,
             left: 20,
             right: 20,
             child: Column(
               children: [
-                ElevatedButton.icon(
-                  onPressed: _showDemoQrSelector,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF059669),
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 14,
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    onPressed: _showManualWargaSelector,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF059669),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 14,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      elevation: 3,
                     ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    elevation: 3,
-                  ),
-                  icon: const Icon(Icons.touch_app_outlined),
-                  label: const Text(
-                    'PILIH WARGA DARI RUTE (MANUAL)',
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 14,
+                    icon: const Icon(Icons.list_alt_rounded),
+                    label: const Text(
+                      'PILIH WARGA MANUAL (TANPA SCAN)',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13.5,
+                      ),
                     ),
                   ),
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'Gunakan jika stiker QR fisik rusak atau kamera tidak dapat memindai',
-                  style: TextStyle(
-                    color: Colors.white70,
-                    fontSize: 11,
-                  ),
+                  'Alternatif aman saat stiker QR rusak — tetap melalui validasi wilayah & anti-duplikasi server',
+                  style: TextStyle(color: Colors.white70, fontSize: 11),
+                  textAlign: TextAlign.center,
                 ),
               ],
             ),

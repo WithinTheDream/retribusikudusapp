@@ -91,8 +91,8 @@ class _PetugasMainLayoutState extends State<PetugasMainLayout> {
             label: 'Tagihan',
           ),
           BottomNavigationBarItem(
-            icon: Icon(Icons.alt_route_rounded),
-            label: 'Rute TPS',
+            icon: Icon(Icons.local_shipping_rounded),
+            label: 'Rute & Ambil',
           ),
           BottomNavigationBarItem(
             icon: Icon(Icons.account_balance_wallet_rounded),
