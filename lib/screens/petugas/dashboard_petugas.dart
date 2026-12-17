@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 import 'dart:convert';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/api_client.dart';
+import '../../services/auth_service.dart';
 import '../../utils/formatters.dart';
 import '../../utils/database_helper.dart';
 import 'detail_tagihan_petugas_page.dart';
@@ -36,16 +35,18 @@ class _DashboardPetugasState extends State<DashboardPetugas> {
   }
 
   Future<void> _checkPendingSync() async {
-    final count = await DatabaseHelper().getPendingCount();
+    final userId = await AuthService.getUserId();
+    if (userId == null) return;
+    final count = await DatabaseHelper().getPendingCount(userId);
     if (mounted) {
       setState(() => pendingCount = count);
     }
   }
 
   Future<void> _performSync() async {
-    final prefs = await SharedPreferences.getInstance();
-    final token = prefs.getString('token');
-    if (token == null) return;
+    final token = await AuthService.getToken();
+    final userId = await AuthService.getUserId();
+    if (token == null || userId == null) return;
     if (!mounted) return;
 
     ScaffoldMessenger.of(context).showSnackBar(
@@ -55,17 +56,37 @@ class _DashboardPetugasState extends State<DashboardPetugas> {
       ),
     );
 
-    final synced = await DatabaseHelper().syncAllPending(token);
+    final summary = await DatabaseHelper().syncAllPending(
+      token: token,
+      userId: userId,
+      forceRetry: true,
+    );
     await _checkPendingSync();
 
-    if (mounted) {
+    if (!mounted || summary.unauthorized) return;
+
+    if (summary.synced > 0) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('✓ Berhasil menyinkronkan $synced transaksi offline.'),
+          content: Text('✓ Berhasil menyinkronkan ${summary.synced} transaksi offline.'),
           backgroundColor: const Color(0xFF059669),
         ),
       );
       fetchTagihan();
+    } else if (summary.requiresAttention > 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('⚠ ${summary.requiresAttention} transaksi ditolak server / perlu perhatian.'),
+          backgroundColor: const Color(0xFFD97706),
+        ),
+      );
+    } else if (summary.failedTransient > 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Gagal menyinkronkan: koneksi jaringan atau server belum tersedia.'),
+          backgroundColor: Color(0xFFDC2626),
+        ),
+      );
     }
   }
 
@@ -78,18 +99,7 @@ class _DashboardPetugasState extends State<DashboardPetugas> {
   Future<void> fetchTagihan() async {
     _checkPendingSync();
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final token = prefs.getString('token');
-
-      final url = Uri.parse('${ApiClient.baseUrl}/petugas/tagihan');
-      final response = await http.get(
-        url,
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-          if (token != null) 'Authorization': 'Bearer $token',
-        },
-      );
+      final response = await ApiClient.get('/petugas/tagihan');
 
       if (response.statusCode == 200) {
         final data = json.decode(response.body);

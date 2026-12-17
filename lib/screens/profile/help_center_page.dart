@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../core/api_client.dart';
 
 class HelpCenterPage extends StatelessWidget {
   const HelpCenterPage({super.key});
@@ -134,26 +135,31 @@ class HelpCenterPage extends StatelessWidget {
               ),
               child: Column(
                 children: [
-                  ListTile(
-                    leading: const CircleAvatar(
-                      backgroundColor: Color(0xFFDCFCE7),
-                      child: Icon(Icons.chat, color: Color(0xFF16A34A), size: 20),
+                  if (ApiClient.supportPhone.isNotEmpty) ...[
+                    ListTile(
+                      leading: const CircleAvatar(
+                        backgroundColor: Color(0xFFDCFCE7),
+                        child: Icon(Icons.chat, color: Color(0xFF16A34A), size: 20),
+                      ),
+                      title: const Text('WhatsApp Layanan Resmi', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
+                      subtitle: Text(ApiClient.supportPhone, style: const TextStyle(fontSize: 12)),
+                      trailing: const Icon(Icons.chevron_right, size: 20, color: Color(0xFF94A3B8)),
+                      onTap: () => _launchUrlHelper(
+                        context,
+                        'https://wa.me/${ApiClient.supportPhone.replaceAll(RegExp(r'\D'), '')}?text=Halo%20Admin%20Layanan%20Retribusi%20Kudus',
+                      ),
                     ),
-                    title: const Text('WhatsApp Customer Care', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
-                    subtitle: const Text('+62 812-3456-7890 (Respon Cepat)', style: TextStyle(fontSize: 12)),
-                    trailing: const Icon(Icons.chevron_right, size: 20, color: Color(0xFF94A3B8)),
-                    onTap: () => _launchUrlHelper(context, 'https://wa.me/6281234567890?text=Halo%20Admin%20Layanan%20Retribusi%20Kudus,%20saya%20ingin%20bertanya'),
-                  ),
-                  const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                    const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                  ],
                   ListTile(
                     leading: const CircleAvatar(
                       backgroundColor: Color(0xFFEFF6FF),
                       child: Icon(Icons.email_outlined, color: Color(0xFF2563EB), size: 20),
                     ),
-                    title: const Text('Email Pengaduan', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
-                    subtitle: const Text('pkplh@kuduskab.go.id', style: TextStyle(fontSize: 12)),
+                    title: const Text('Email Pengaduan Resmi', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
+                    subtitle: Text(ApiClient.supportEmail, style: const TextStyle(fontSize: 12)),
                     trailing: const Icon(Icons.chevron_right, size: 20, color: Color(0xFF94A3B8)),
-                    onTap: () => _launchUrlHelper(context, 'mailto:pkplh@kuduskab.go.id?subject=Pengaduan%20Retribusi%20Kudus'),
+                    onTap: () => _launchUrlHelper(context, 'mailto:${ApiClient.supportEmail}?subject=Pengaduan%20Retribusi%20Kudus'),
                   ),
                   const Divider(height: 1, color: Color(0xFFF1F5F9)),
                   ListTile(

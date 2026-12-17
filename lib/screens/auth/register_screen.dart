@@ -38,10 +38,21 @@ class _RegisterScreenState extends State<RegisterScreen> {
     final password = _passwordController.text;
     final noHp = _noHpController.text.trim();
 
-    if (nama.isEmpty || username.isEmpty || email.isEmpty || password.isEmpty) {
+    if (nama.isEmpty || username.isEmpty || email.isEmpty || password.isEmpty || noHp.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Silakan lengkapi seluruh data wajib bertanda bintang (*).'),
+          backgroundColor: Color(0xFFEF4444),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    if (noHp.replaceAll(RegExp(r'\D'), '').length < 10) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Nomor WhatsApp / HP minimal harus terdiri dari 10 digit angka!'),
           backgroundColor: Color(0xFFEF4444),
           behavior: SnackBarBehavior.floating,
         ),
@@ -189,12 +200,16 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   child: ElevatedButton(
                     onPressed: () {
                       Navigator.pop(dialogContext);
-                      Navigator.pushReplacement(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => const LoginScreen(),
-                        ),
-                      );
+                      if (Navigator.canPop(context)) {
+                        Navigator.pop(context);
+                      } else {
+                        Navigator.pushReplacement(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) => const LoginScreen(),
+                          ),
+                        );
+                      }
                     },
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFF059669),
@@ -401,7 +416,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       icon: Icons.phone_outlined,
                       controller: _noHpController,
                       keyboardType: TextInputType.phone,
-                      isRequired: false,
+                      isRequired: true,
                     ),
                     const SizedBox(height: 10),
 
@@ -457,10 +472,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         ),
                         TextButton(
                           onPressed: () {
-                            Navigator.pushReplacement(
-                              context,
-                              MaterialPageRoute(builder: (context) => const LoginScreen()),
-                            );
+                            if (Navigator.canPop(context)) {
+                              Navigator.pop(context);
+                            } else {
+                              Navigator.pushReplacement(
+                                context,
+                                MaterialPageRoute(builder: (context) => const LoginScreen()),
+                              );
+                            }
                           },
                           child: const Text(
                             'Masuk di sini',

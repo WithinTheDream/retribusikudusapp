@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'dashboard_warga.dart';
 import 'beranda_warga.dart';
+import 'dashboard_warga.dart';
 import '../profile/profile_page.dart';
 
 class WargaMainLayout extends StatefulWidget {
@@ -12,8 +12,20 @@ class WargaMainLayout extends StatefulWidget {
 
 class _WargaMainLayoutState extends State<WargaMainLayout> {
   int _selectedIndex = 0;
+  late final List<Widget> _pages;
+
+  @override
+  void initState() {
+    super.initState();
+    _pages = [
+      BerandaWarga(onNavigateTab: _onItemTapped),
+      const DashboardWarga(),
+      const ProfilePage(),
+    ];
+  }
 
   void _onItemTapped(int index) {
+    if (index == _selectedIndex) return;
     setState(() {
       _selectedIndex = index;
     });
@@ -21,14 +33,11 @@ class _WargaMainLayoutState extends State<WargaMainLayout> {
 
   @override
   Widget build(BuildContext context) {
-    final List<Widget> pages = [
-      BerandaWarga(onNavigateTab: _onItemTapped),
-      const DashboardWarga(),
-      const ProfilePage(),
-    ];
-
     return Scaffold(
-      body: pages[_selectedIndex],
+      body: IndexedStack(
+        index: _selectedIndex,
+        children: _pages,
+      ),
       bottomNavigationBar: BottomNavigationBar(
         currentIndex: _selectedIndex,
         onTap: _onItemTapped,

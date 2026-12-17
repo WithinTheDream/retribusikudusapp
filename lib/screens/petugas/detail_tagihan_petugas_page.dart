@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 import 'dart:convert';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:uuid/uuid.dart';
 import '../../core/api_client.dart';
+import '../../services/auth_service.dart';
 import '../../utils/database_helper.dart';
 import '../../utils/formatters.dart';
 
@@ -121,24 +121,23 @@ class _DetailTagihanPetugasPageState extends State<DetailTagihanPetugasPage> {
 
     setState(() => isProcessing = true);
 
+    final idempotencyKey = const Uuid().v4();
+    final originalTimestamp = DateTime.now().toIso8601String();
+
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final token = prefs.getString('token');
-      final url = Uri.parse('${ApiClient.baseUrl}/petugas/pembayaran/tunai');
+      final response = await ApiClient.post(
+        '/petugas/pembayaran/tunai',
+        body: json.encode({
+          'tagihan_id': widget.tagihan['id'],
+          'idempotency_key': idempotencyKey,
+        }),
+        timeout: const Duration(seconds: 8),
+      );
 
-      final response = await http
-          .post(
-            url,
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-              if (token != null) 'Authorization': 'Bearer $token',
-            },
-            body: json.encode({'tagihan_id': widget.tagihan['id']}),
-          )
-          .timeout(const Duration(seconds: 7));
-
-      final responseData = json.decode(response.body);
+      Map<String, dynamic> responseData = {};
+      try {
+        responseData = json.decode(response.body) as Map<String, dynamic>;
+      } catch (_) {}
 
       if (response.statusCode == 200 && responseData['success'] == true) {
         if (!mounted) return;
@@ -151,31 +150,60 @@ class _DetailTagihanPetugasPageState extends State<DetailTagihanPetugasPage> {
         );
         Navigator.pop(context, true);
         return;
-      } else {
-        // Respons error dari server
-        throw Exception(
-          responseData['message'] ?? 'Gagal memproses pembayaran di server.',
-        );
       }
-    } catch (_) {
-      // JIKA TERJADI KESALAHAN JARINGAN / OFFLINE / TIMEOUT:
-      // Simpan langsung ke penyimpanan lokal SQLite offline
+
+      if (response.statusCode == 401) {
+        return;
+      }
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            responseData['message']?.toString() ??
+                'Server menolak transaksi (HTTP ${response.statusCode}).',
+          ),
+          backgroundColor: const Color(0xFFDC2626),
+          duration: const Duration(seconds: 4),
+        ),
+      );
+    } catch (e) {
+      if (!ApiClient.isNetworkException(e)) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Terjadi kesalahan saat memproses pembayaran.'),
+            backgroundColor: Color(0xFFDC2626),
+          ),
+        );
+        return;
+      }
+
       try {
+        final userId = await AuthService.getUserId();
+        if (userId == null) {
+          throw StateError('Sesi pengguna tidak ditemukan.');
+        }
+
         final dbHelper = DatabaseHelper();
         final tagihanId = widget.tagihan['id'] is int
-            ? widget.tagihan['id']
+            ? widget.tagihan['id'] as int
             : int.tryParse(widget.tagihan['id'].toString()) ?? 0;
 
         await dbHelper.insertPembayaranPending(
-          tagihanId,
-          DateTime.now().toIso8601String(),
+          userId: userId,
+          tagihanId: tagihanId,
+          originalTimestamp: originalTimestamp,
+          namaWarga: widget.tagihan['wajib_retribusi']?['nama_lengkap']?.toString(),
+          nominal: double.tryParse((widget.tagihan['nominal'] ?? 0).toString()),
+          idempotencyKey: idempotencyKey,
         );
 
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
-              '⚡ Pembayaran Disimpan Offline (Akan otomatis disinkronkan saat ada sinyal)',
+              '⚡ Mode Offline: Pembayaran disimpan aman di perangkat & akan otomatis disinkronkan saat sinyal kembali.',
             ),
             backgroundColor: Color(0xFFD97706),
             duration: Duration(seconds: 4),

@@ -1,23 +1,27 @@
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:retribusikudusapp/main.dart';
+import 'package:retribusikudusapp/screens/auth/login_screen.dart';
 import 'package:retribusikudusapp/utils/formatters.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  testWidgets('App smoke test loads SplashScreen and navigates', (
-    WidgetTester tester,
-  ) async {
-    SharedPreferences.setMockInitialValues({});
+  testWidgets(
+    'App smoke test loads SplashScreen and navigates to LoginScreen',
+    (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      FlutterSecureStorage.setMockInitialValues({});
 
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+      await tester.pumpWidget(const MyApp());
 
-    // Verify that the splash screen title is rendered initially.
-    expect(find.text('Retribusi Sampah Kudus'), findsOneWidget);
+      expect(find.text('Retribusi Sampah Kudus'), findsOneWidget);
 
-    // Fast-forward the splash timer
-    await tester.pumpAndSettle(const Duration(seconds: 2));
-  });
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LoginScreen), findsOneWidget);
+    },
+  );
 
   group('AppFormatters Tests', () {
     test('formatRupiah formats numeric and string values correctly', () {

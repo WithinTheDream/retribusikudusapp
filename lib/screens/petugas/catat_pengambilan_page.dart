@@ -1,10 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/api_client.dart';
+import '../../services/auth_service.dart';
 
 class CatatPengambilanPage extends StatefulWidget {
   final Map<String, dynamic> tps;
@@ -27,22 +28,20 @@ class _CatatPengambilanPageState extends State<CatatPengambilanPage> {
   final TextEditingController _volumeController = TextEditingController();
   final TextEditingController _catatanController = TextEditingController();
 
-  File? _selectedImage;
-  bool _useDemoImage = false;
+  XFile? _selectedImage;
   bool _isSubmitting = false;
 
   final List<String> _quickVolumes = [
-    '1 Tong Sampah Penuh (sekitar 15 kg)',
-    '1 Tong Sampah Sedang (sekitar 8 kg)',
-    '2 Kantong Plastik Besar',
-    '1 Kantong Plastik Kecil',
-    'Kosong / Tidak Ada Sampah',
+    'sedikit',
+    'normal',
+    'penuh',
+    'sangat_penuh',
   ];
 
   @override
   void initState() {
     super.initState();
-    _volumeController.text = _quickVolumes.first;
+    _volumeController.text = 'normal';
   }
 
   @override
@@ -63,8 +62,7 @@ class _CatatPengambilanPageState extends State<CatatPengambilanPage> {
       );
       if (pickedFile != null) {
         setState(() {
-          _selectedImage = File(pickedFile.path);
-          _useDemoImage = false;
+          _selectedImage = pickedFile;
         });
       }
     } catch (e) {
@@ -81,8 +79,7 @@ class _CatatPengambilanPageState extends State<CatatPengambilanPage> {
     setState(() => _isSubmitting = true);
 
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final token = prefs.getString('token');
+      final token = await AuthService.getToken();
 
       final url = Uri.parse('${ApiClient.baseUrl}/petugas/pengambilan-sampah');
       final request = http.MultipartRequest('POST', url);
@@ -93,30 +90,39 @@ class _CatatPengambilanPageState extends State<CatatPengambilanPage> {
       });
 
       if (widget.warga != null) {
-        request.fields['wajib_retribusi_id'] =
-            widget.warga!['id'].toString();
+        request.fields['wajib_retribusi_id'] = widget.warga!['id'].toString();
         final tpsId = widget.tps['id'] ?? widget.warga!['tps_id'];
         if (tpsId != null) {
           request.fields['tps_id'] = tpsId.toString();
         }
-      } else {
+      } else if (widget.tps['id'] != null) {
         request.fields['tps_id'] = widget.tps['id'].toString();
       }
-      request.fields['volume_sampah'] = _volumeController.text.trim();
+      final rawVol = _volumeController.text.trim().toLowerCase();
+      request.fields['volume_sampah'] =
+          _quickVolumes.contains(rawVol) ? rawVol : 'normal';
       request.fields['catatan'] = _catatanController.text.trim();
       request.fields['metode_verifikasi'] =
           widget.scannedQr != null ? 'qr_scan' : 'manual';
 
       if (_selectedImage != null) {
-        request.files.add(
-          await http.MultipartFile.fromPath(
-            'foto_bukti',
-            _selectedImage!.path,
-          ),
-        );
-      } else if (_useDemoImage) {
-        request.fields['foto_bukti'] =
-            'https://images.unsplash.com/photo-1532996122724-e3c354a0b15b?auto=format&fit=crop&w=600&q=80';
+        if (kIsWeb) {
+          final bytes = await _selectedImage!.readAsBytes();
+          request.files.add(
+            http.MultipartFile.fromBytes(
+              'foto_bukti',
+              bytes,
+              filename: _selectedImage!.name,
+            ),
+          );
+        } else {
+          request.files.add(
+            await http.MultipartFile.fromPath(
+              'foto_bukti',
+              _selectedImage!.path,
+            ),
+          );
+        }
       }
 
       final streamedResponse = await request.send();
@@ -125,12 +131,20 @@ class _CatatPengambilanPageState extends State<CatatPengambilanPage> {
       if (!mounted) return;
       setState(() => _isSubmitting = false);
 
+      if (response.statusCode == 401 || response.statusCode == 403) {
+        await ApiClient.handleAuthStatusCode(response.statusCode);
+        return;
+      }
+
       if (response.statusCode == 201 || response.statusCode == 200) {
         _showSuccessDialog();
       } else {
-        final resData = json.decode(response.body);
-        final errorMsg =
-            resData['message'] ?? 'Gagal menyimpan catatan pengambilan sampah';
+        Map<String, dynamic> resData = {};
+        try {
+          resData = json.decode(response.body) as Map<String, dynamic>;
+        } catch (_) {}
+        final errorMsg = resData['message']?.toString() ??
+            'Gagal menyimpan catatan pengambilan sampah (HTTP ${response.statusCode}).';
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(errorMsg),
@@ -656,41 +670,19 @@ class _CatatPengambilanPageState extends State<CatatPengambilanPage> {
                     if (_selectedImage != null) ...[
                       ClipRRect(
                         borderRadius: BorderRadius.circular(10),
-                        child: Image.file(
-                          _selectedImage!,
-                          height: 180,
-                          width: double.infinity,
-                          fit: BoxFit.cover,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                    ] else if (_useDemoImage) ...[
-                      Container(
-                        height: 140,
-                        width: double.infinity,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFECFDF5),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: const Color(0xFFA7F3D0)),
-                        ),
-                        child: const Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              Icons.check_circle_outline,
-                              color: Color(0xFF059669),
-                              size: 40,
-                            ),
-                            SizedBox(height: 6),
-                            Text(
-                              'Foto Bukti Demo Aktif',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                color: Color(0xFF059669),
+                        child: kIsWeb
+                            ? Image.network(
+                                _selectedImage!.path,
+                                height: 180,
+                                width: double.infinity,
+                                fit: BoxFit.cover,
+                              )
+                            : Image.file(
+                                File(_selectedImage!.path),
+                                height: 180,
+                                width: double.infinity,
+                                fit: BoxFit.cover,
                               ),
-                            ),
-                          ],
-                        ),
                       ),
                       const SizedBox(height: 12),
                     ],
@@ -726,29 +718,6 @@ class _CatatPengambilanPageState extends State<CatatPengambilanPage> {
                           ),
                         ),
                       ],
-                    ),
-                    const SizedBox(height: 6),
-                    TextButton.icon(
-                      onPressed: () {
-                        setState(() {
-                          _useDemoImage = !_useDemoImage;
-                          if (_useDemoImage) _selectedImage = null;
-                        });
-                      },
-                      icon: Icon(
-                        _useDemoImage
-                            ? Icons.check_box
-                            : Icons.check_box_outline_blank,
-                        size: 18,
-                        color: const Color(0xFF059669),
-                      ),
-                      label: const Text(
-                        'Gunakan Foto Sampel (Mode Demo)',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Color(0xFF059669),
-                        ),
-                      ),
                     ),
                   ],
                 ),

@@ -1,8 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 import 'package:mobile_scanner/mobile_scanner.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/api_client.dart';
 import 'catat_pengambilan_page.dart';
 
@@ -35,17 +33,10 @@ class _ScanTpsPageState extends State<ScanTpsPage> {
     if (!mounted) return;
     setState(() => _isLoadingDynamicWarga = true);
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final token = prefs.getString('token');
-      final url = Uri.parse('${ApiClient.baseUrl}/petugas/rute-warga');
-      final response = await http.get(
-        url,
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-          if (token != null) 'Authorization': 'Bearer $token',
-        },
-      ).timeout(const Duration(seconds: 8));
+      final response = await ApiClient.get(
+        '/petugas/rute-warga',
+        timeout: const Duration(seconds: 8),
+      );
 
       if (response.statusCode == 200) {
         final body = json.decode(response.body);
@@ -64,45 +55,6 @@ class _ScanTpsPageState extends State<ScanTpsPage> {
       setState(() => _isLoadingDynamicWarga = false);
     }
   }
-
-  // Daftar cadangan/fallback warga Kudus untuk simulasi scanner (Demo Mode / Emulator)
-  final List<Map<String, String>> _demoWargaList = [
-    {
-      'qr': 'QR-WR-001',
-      'nama': 'Adam (WR-001)',
-      'kode': 'WR-001',
-    },
-    {
-      'qr': 'QR-WR-2026080003',
-      'nama': 'awdaw (WR-2026080003)',
-      'kode': 'WR-2026080003',
-    },
-    {
-      'qr': 'QR-WR-2026080007',
-      'nama': 'Adam - Karangbener, Bae',
-      'kode': 'WR-2026080007',
-    },
-    {
-      'qr': 'QR-WR-2026090008',
-      'nama': 'Bluu - JL. Ngembal Rejo',
-      'kode': 'WR-2026090008',
-    },
-    {
-      'qr': 'QR-WR-202609-0009',
-      'nama': 'Lamine Hanif - Jl. Gamon No.1',
-      'kode': 'WR-202609-0009',
-    },
-    {
-      'qr': 'QR-WR-202610-0010',
-      'nama': 'vvvvv (WR-202610-0010)',
-      'kode': 'WR-202610-0010',
-    },
-    {
-      'qr': 'QR-WR-202610-0011',
-      'nama': 'Bagus Setiawan',
-      'kode': 'WR-202610-0011',
-    },
-  ];
 
   @override
   void dispose() {
@@ -126,18 +78,8 @@ class _ScanTpsPageState extends State<ScanTpsPage> {
     setState(() => _isProcessing = true);
 
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final token = prefs.getString('token');
-
-      // Gunakan endpoint scan-qr baru yang mendukung warga & TPS
-      final url = Uri.parse('${ApiClient.baseUrl}/petugas/scan-qr');
-      final response = await http.post(
-        url,
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-          if (token != null) 'Authorization': 'Bearer $token',
-        },
+      final response = await ApiClient.post(
+        '/petugas/scan-qr',
         body: json.encode({'qr_code': qrCode}),
       );
 
@@ -285,7 +227,7 @@ class _ScanTpsPageState extends State<ScanTpsPage> {
       ),
       builder: (ctx) => StatefulBuilder(
         builder: (modalContext, setModalState) {
-          final items = _dynamicWargaList.isNotEmpty ? _dynamicWargaList : _demoWargaList;
+          final items = _dynamicWargaList;
           return DraggableScrollableSheet(
             initialChildSize: 0.65,
             minChildSize: 0.4,
@@ -310,7 +252,7 @@ class _ScanTpsPageState extends State<ScanTpsPage> {
                       const SizedBox(width: 8),
                       const Expanded(
                         child: Text(
-                          'Simulasi Scan QR Stiker Warga',
+                          'Pilih Warga dari Rute Aktif',
                           style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.bold,
@@ -342,8 +284,8 @@ class _ScanTpsPageState extends State<ScanTpsPage> {
                   padding: const EdgeInsets.symmetric(horizontal: 16.0),
                   child: Text(
                     _dynamicWargaList.isNotEmpty
-                        ? 'Daftar (${_dynamicWargaList.length} warga aktif). Tap salah satu untuk mensimulasikan scan stiker QR di tong sampah:'
-                        : 'Pilih salah satu warga untuk mensimulasikan pemindaian QR stiker:',
+                        ? 'Daftar (${_dynamicWargaList.length} warga aktif dalam wilayah tugas Anda):'
+                        : 'Belum ada data warga aktif pada wilayah penugasan pengambilan Anda.',
                     style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
                   ),
                 ),
@@ -631,7 +573,7 @@ class _ScanTpsPageState extends State<ScanTpsPage> {
                   ),
                   icon: const Icon(Icons.touch_app_outlined),
                   label: const Text(
-                    'PILIH SIMULASI QR WARGA (DEMO)',
+                    'PILIH WARGA DARI RUTE (MANUAL)',
                     style: TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 14,
@@ -640,7 +582,7 @@ class _ScanTpsPageState extends State<ScanTpsPage> {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'Gunakan tombol di atas jika testing di Emulator atau tanpa QR stiker fisik',
+                  'Gunakan jika stiker QR fisik rusak atau kamera tidak dapat memindai',
                   style: TextStyle(
                     color: Colors.white70,
                     fontSize: 11,

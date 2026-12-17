@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/api_client.dart';
+import '../../services/auth_service.dart';
 import 'map_picker_page.dart';
 
 class PengajuanScreen extends StatefulWidget {
@@ -22,8 +23,6 @@ class _PengajuanScreenState extends State<PengajuanScreen> {
   final _namaLengkapController = TextEditingController();
   final _noHpController = TextEditingController();
   final _namaUsahaController = TextEditingController();
-  final _npwpController = TextEditingController();
-  final _nibController = TextEditingController();
   final _alamatController = TextEditingController();
   final _rtController = TextEditingController();
   final _rwController = TextEditingController();
@@ -34,6 +33,7 @@ class _PengajuanScreenState extends State<PengajuanScreen> {
   XFile? _ktpImageFile;
   bool _isLoading = false;
   bool _isLoadingMaster = true;
+  String? _masterError;
 
   // Master Data State
   List<dynamic> _jenisRetribusis = [];
@@ -57,8 +57,6 @@ class _PengajuanScreenState extends State<PengajuanScreen> {
     _namaLengkapController.dispose();
     _noHpController.dispose();
     _namaUsahaController.dispose();
-    _npwpController.dispose();
-    _nibController.dispose();
     _alamatController.dispose();
     _rtController.dispose();
     _rwController.dispose();
@@ -77,15 +75,23 @@ class _PengajuanScreenState extends State<PengajuanScreen> {
   }
 
   Future<void> _fetchMasterData() async {
+    setState(() {
+      _isLoadingMaster = true;
+      _masterError = null;
+    });
     try {
-      final resJenis = await http.get(
-        Uri.parse('${ApiClient.baseUrl}/master/jenis-retribusi'),
-        headers: ApiClient.headers,
-      );
-      final resKec = await http.get(
-        Uri.parse('${ApiClient.baseUrl}/master/kecamatan'),
-        headers: ApiClient.headers,
-      );
+      final resJenis = await http
+          .get(
+            Uri.parse('${ApiClient.baseUrl}/master/jenis-retribusi'),
+            headers: ApiClient.headers,
+          )
+          .timeout(const Duration(seconds: 10));
+      final resKec = await http
+          .get(
+            Uri.parse('${ApiClient.baseUrl}/master/kecamatan'),
+            headers: ApiClient.headers,
+          )
+          .timeout(const Duration(seconds: 10));
 
       if (resJenis.statusCode == 200 && resKec.statusCode == 200) {
         final dataJenis = json.decode(resJenis.body)['data'] ?? [];
@@ -99,38 +105,23 @@ class _PengajuanScreenState extends State<PengajuanScreen> {
           });
         }
       } else {
-        _setFallbackMasterData();
+        if (mounted) {
+          setState(() {
+            _isLoadingMaster = false;
+            _masterError = 'Gagal memuat data master wilayah & jenis retribusi dari server.';
+          });
+        }
       }
-    } catch (_) {
-      _setFallbackMasterData();
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _isLoadingMaster = false;
+          _masterError = ApiClient.isNetworkException(e)
+              ? 'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.'
+              : 'Terjadi kesalahan saat memuat data master.';
+        });
+      }
     }
-  }
-
-  void _setFallbackMasterData() {
-    if (!mounted) return;
-    setState(() {
-      _isLoadingMaster = false;
-      if (_jenisRetribusis.isEmpty) {
-        _jenisRetribusis = [
-          {'id': 1, 'nama': 'Rumah Tinggal'},
-          {'id': 2, 'nama': 'Komersial / Usaha'},
-          {'id': 3, 'nama': 'Instansi / Industri'},
-        ];
-      }
-      if (_kecamatans.isEmpty) {
-        _kecamatans = [
-          {'id': 1, 'kecamatan': 'Kota Kudus'},
-          {'id': 2, 'kecamatan': 'Jati'},
-          {'id': 3, 'kecamatan': 'Bae'},
-          {'id': 4, 'kecamatan': 'Gebog'},
-          {'id': 5, 'kecamatan': 'Kaliwungu'},
-          {'id': 6, 'kecamatan': 'Dawe'},
-          {'id': 7, 'kecamatan': 'Mejobo'},
-          {'id': 8, 'kecamatan': 'Jekulo'},
-          {'id': 9, 'kecamatan': 'Undaan'},
-        ];
-      }
-    });
   }
 
   Future<void> _fetchDesa(int kecamatanId) async {
@@ -367,8 +358,7 @@ class _PengajuanScreenState extends State<PengajuanScreen> {
     setState(() => _isLoading = true);
 
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final token = prefs.getString('token');
+      final token = await AuthService.getToken();
       final url = Uri.parse('${ApiClient.baseUrl}/warga/pengajuan');
 
       final request = http.MultipartRequest('POST', url);
@@ -380,17 +370,14 @@ class _PengajuanScreenState extends State<PengajuanScreen> {
       request.fields['nik'] = _nikController.text.trim();
       request.fields['nama_lengkap'] = _namaLengkapController.text.trim();
       request.fields['nama_usaha'] = _namaUsahaController.text.trim();
-      request.fields['npwp'] = _npwpController.text.trim();
-      request.fields['nib'] = _nibController.text.trim();
       request.fields['jenis_retribusi_id'] = _selectedJenisRetribusiId.toString();
       request.fields['kecamatan_id'] = _selectedKecamatanId.toString();
       request.fields['desa_id'] = _selectedDesaId.toString();
       request.fields['alamat'] = _alamatController.text.trim();
-      request.fields['rt'] = _rtController.text.trim();
-      request.fields['rw'] = _rwController.text.trim();
-      request.fields['lat'] = latVal.toString();
-      request.fields['lokasi_long'] = longVal.toString();
-      request.fields['koordinat'] = rawCoord;
+      request.fields['rt'] = _rtController.text.trim().replaceAll(RegExp(r'\D'), '');
+      request.fields['rw'] = _rwController.text.trim().replaceAll(RegExp(r'\D'), '');
+      request.fields['latitude'] = latVal.toString();
+      request.fields['longitude'] = longVal.toString();
       request.fields['no_hp'] = _noHpController.text.trim();
 
       // Unggah Dokumen KTP
@@ -683,7 +670,10 @@ class _PengajuanScreenState extends State<PengajuanScreen> {
                         _buildStepHeader(step: 'Langkah 2', title: 'Kategori Objek Retribusi', icon: Icons.category_outlined),
                         const Divider(height: 24, color: Color(0xFFF1F5F9)),
                         DropdownButtonFormField<int>(
-                          initialValue: _selectedJenisRetribusiId,
+                          // ignore: deprecated_member_use
+                          value: _jenisRetribusis.any((e) => e['id'] == _selectedJenisRetribusiId)
+                              ? _selectedJenisRetribusiId
+                              : null,
                           decoration: const InputDecoration(
                             labelText: 'Pilih Jenis Objek Retribusi*',
                             prefixIcon: Icon(Icons.home_work_outlined),
@@ -691,12 +681,37 @@ class _PengajuanScreenState extends State<PengajuanScreen> {
                           ),
                           items: _jenisRetribusis.map<DropdownMenuItem<int>>((item) {
                             return DropdownMenuItem<int>(
-                              value: item['id'],
+                              value: item['id'] as int,
                               child: Text(item['nama'] ?? '-', overflow: TextOverflow.ellipsis),
                             );
                           }).toList(),
                           onChanged: (val) => setState(() => _selectedJenisRetribusiId = val),
                         ),
+                        if (_masterError != null) ...[
+                          const SizedBox(height: 10),
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFEF2F2),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: const Color(0xFFFECACA)),
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    _masterError!,
+                                    style: const TextStyle(color: Color(0xFF991B1B), fontSize: 12),
+                                  ),
+                                ),
+                                TextButton(
+                                  onPressed: _fetchMasterData,
+                                  child: const Text('Coba Lagi'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 14),
                         TextField(
                           controller: _namaUsahaController,
@@ -704,26 +719,6 @@ class _PengajuanScreenState extends State<PengajuanScreen> {
                             labelText: 'Nama Toko / Usaha (Opsional)',
                             hintText: 'Isi jika objek berupa tempat usaha/kios',
                             prefixIcon: Icon(Icons.storefront_outlined),
-                            border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(10))),
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        TextField(
-                          controller: _npwpController,
-                          decoration: const InputDecoration(
-                            labelText: 'Nomor Pokok Wajib Pajak / NPWP (Opsional)',
-                            hintText: 'Contoh: 01.234.567.8-901.000',
-                            prefixIcon: Icon(Icons.receipt_outlined),
-                            border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(10))),
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        TextField(
-                          controller: _nibController,
-                          decoration: const InputDecoration(
-                            labelText: 'Nomor Induk Berusaha / NIB (Opsional)',
-                            hintText: 'Contoh: 1234567890123',
-                            prefixIcon: Icon(Icons.business_center_outlined),
                             border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(10))),
                           ),
                         ),
@@ -739,7 +734,10 @@ class _PengajuanScreenState extends State<PengajuanScreen> {
                         _buildStepHeader(step: 'Langkah 3', title: 'Alamat & Titik Koordinat', icon: Icons.location_on_outlined),
                         const Divider(height: 24, color: Color(0xFFF1F5F9)),
                         DropdownButtonFormField<int>(
-                          initialValue: _selectedKecamatanId,
+                          // ignore: deprecated_member_use
+                          value: _kecamatans.any((e) => e['id'] == _selectedKecamatanId)
+                              ? _selectedKecamatanId
+                              : null,
                           decoration: const InputDecoration(
                             labelText: 'Kecamatan*',
                             prefixIcon: Icon(Icons.map_outlined),
@@ -747,20 +745,28 @@ class _PengajuanScreenState extends State<PengajuanScreen> {
                           ),
                           items: _kecamatans.map<DropdownMenuItem<int>>((item) {
                             return DropdownMenuItem<int>(
-                              value: item['id'],
+                              value: item['id'] as int,
                               child: Text(item['kecamatan'] ?? '-', overflow: TextOverflow.ellipsis),
                             );
                           }).toList(),
                           onChanged: (val) {
                             if (val != null) {
-                              setState(() => _selectedKecamatanId = val);
+                              setState(() {
+                                _selectedKecamatanId = val;
+                                _selectedDesaId = null;
+                                _desas = [];
+                              });
                               _fetchDesa(val);
                             }
                           },
                         ),
                         const SizedBox(height: 14),
                         DropdownButtonFormField<int>(
-                          initialValue: _selectedDesaId,
+                          key: ValueKey('desa_dropdown_${_selectedKecamatanId ?? 0}'),
+                          // ignore: deprecated_member_use
+                          value: _desas.any((e) => e['id'] == _selectedDesaId)
+                              ? _selectedDesaId
+                              : null,
                           decoration: const InputDecoration(
                             labelText: 'Desa / Kelurahan*',
                             prefixIcon: Icon(Icons.holiday_village_outlined),
@@ -768,7 +774,7 @@ class _PengajuanScreenState extends State<PengajuanScreen> {
                           ),
                           items: _desas.map<DropdownMenuItem<int>>((item) {
                             return DropdownMenuItem<int>(
-                              value: item['id'],
+                              value: item['id'] as int,
                               child: Text(item['desa'] ?? '-', overflow: TextOverflow.ellipsis),
                             );
                           }).toList(),

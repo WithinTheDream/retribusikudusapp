@@ -1,9 +1,9 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/api_client.dart';
 import '../../services/auth_service.dart';
+import '../../utils/database_helper.dart';
 import '../auth/login_screen.dart';
 import 'settings_page.dart';
 import 'help_center_page.dart';
@@ -34,43 +34,36 @@ class _ProfilePageState extends State<ProfilePage> {
 
   Future<void> _loadProfile() async {
     final prefs = await SharedPreferences.getInstance();
-    final token = prefs.getString('token');
+    final token = await AuthService.getToken();
     setState(() {
       _nama = prefs.getString('nama') ?? 'Pengguna';
-      _role = prefs.getString('role') ?? 'User';
+      _role = prefs.getString('role') ?? 'user';
+      _email = prefs.getString('email') ?? '';
     });
 
-    // Ambil status dari API jika user adalah warga
-    if (_role.toLowerCase() != 'petugas' && token != null) {
+    if (_role.toLowerCase() != 'petugas' && token != null && token.isNotEmpty) {
       try {
-        final url = Uri.parse('${ApiClient.baseUrl}/warga/dashboard');
-        final response = await http.get(
-          url,
-          headers: {
-            'Content-Type': 'application/json',
-            'Accept': 'application/json',
-            'Authorization': 'Bearer $token',
-          },
-        ).timeout(const Duration(seconds: 6));
+        final response = await ApiClient.get('/warga/dashboard');
 
         if (response.statusCode == 200) {
           final data = json.decode(response.body);
           final profil = data['data']?['profil'];
           if (mounted) {
             setState(() {
-              _profilData = profil;
-              if (profil != null) {
+              _profilData = profil is Map<String, dynamic> ? profil : null;
+              if (_profilData != null) {
                 _hasWajibRetribusiProfile = true;
-                _isWajibRetribusiActive = (profil['status_aktif'] == true ||
-                    profil['status_aktif'] == 1 ||
-                    profil['status_aktif'].toString() == '1');
-                if (profil['nama_lengkap'] != null &&
-                    (profil['nama_lengkap'] as String).isNotEmpty) {
-                  _nama = profil['nama_lengkap'];
+                _isWajibRetribusiActive = (_profilData!['status_aktif'] == true ||
+                    _profilData!['status_aktif'] == 1 ||
+                    _profilData!['status_aktif'].toString() == '1');
+                if (_profilData!['nama_lengkap'] != null &&
+                    _profilData!['nama_lengkap'].toString().isNotEmpty) {
+                  _nama = _profilData!['nama_lengkap'].toString();
                 }
-                if (profil['user']?['email'] != null &&
-                    (profil['user']!['email'] as String).isNotEmpty) {
-                  _email = profil['user']!['email'];
+                final emailFromApi = _profilData!['email']?.toString() ??
+                    _profilData!['user']?['email']?.toString();
+                if (emailFromApi != null && emailFromApi.isNotEmpty) {
+                  _email = emailFromApi;
                 }
               } else {
                 _hasWajibRetribusiProfile = false;
@@ -89,10 +82,48 @@ class _ProfilePageState extends State<ProfilePage> {
       if (mounted) {
         setState(() {
           _isLoadingStatus = false;
-          _isWajibRetribusiActive = true; // Petugas default aktif jika bisa login
+          _isWajibRetribusiActive = true;
         });
       }
     }
+  }
+
+  Future<void> _confirmLogout() async {
+    final userId = await AuthService.getUserId();
+    int pendingOffline = 0;
+    if (_role.toLowerCase() == 'petugas' && userId != null) {
+      pendingOffline = await DatabaseHelper().getPendingCount(userId);
+    }
+
+    if (!mounted) return;
+    showDialog(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: const Text('Konfirmasi Logout'),
+        content: Text(
+          pendingOffline > 0
+              ? 'PERINGATAN: Anda masih memiliki $pendingOffline transaksi pembayaran offline yang belum tersinkronisasi ke server.\n\nTransaksi tersebut tetap aman tersimpan di perangkat untuk akun Anda, namun disarankan untuk menyinkronkannya terlebih dahulu. Tetap keluar?'
+              : 'Apakah Anda yakin ingin keluar dari aplikasi?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFDC2626),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () {
+              Navigator.pop(dialogCtx);
+              _handleLogout();
+            },
+            child: const Text('Logout'),
+          ),
+        ],
+      ),
+    );
   }
 
   void _handleLogout() async {
@@ -300,13 +331,17 @@ class _ProfilePageState extends State<ProfilePage> {
                     onTap: () {
                       final qr = _profilData?['qr_code']?.toString() ?? '';
                       if (qr.isNotEmpty) {
+                        final desaRaw = _profilData?['nama_desa'] ??
+                            (_profilData?['desa'] is Map
+                                ? _profilData!['desa']['desa']
+                                : _profilData?['desa']);
                         WargaQrDialog.show(
                           context,
                           qrData: qr,
                           nama: _profilData?['nama_lengkap']?.toString() ?? _nama,
-                          kodeWr: _profilData?['kode_wajib_retribusi']?.toString() ?? '',
+                          kodeWr: (_profilData?['kode_wajib_retribusi'] ?? _profilData?['kode'])?.toString() ?? '',
                           alamat: _profilData?['alamat']?.toString(),
-                          desa: _profilData?['desa']?.toString(),
+                          desa: desaRaw?.toString(),
                           rt: _profilData?['rt']?.toString(),
                           rw: _profilData?['rw']?.toString(),
                         );
@@ -423,34 +458,7 @@ class _ProfilePageState extends State<ProfilePage> {
                     size: 14,
                     color: Color(0xFFDC2626),
                   ),
-                  onTap: () {
-                    showDialog(
-                      context: context,
-                      builder: (context) => AlertDialog(
-                        title: const Text('Konfirmasi Logout'),
-                        content: const Text(
-                          'Apakah Anda yakin ingin keluar dari aplikasi?',
-                        ),
-                        actions: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(context),
-                            child: const Text('Batal'),
-                          ),
-                          ElevatedButton(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFFDC2626),
-                              foregroundColor: Colors.white,
-                            ),
-                            onPressed: () {
-                              Navigator.pop(context);
-                              _handleLogout();
-                            },
-                            child: const Text('Logout'),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
+                  onTap: _confirmLogout,
                 ),
               ],
             ),

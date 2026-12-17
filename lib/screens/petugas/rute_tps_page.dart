@@ -2,8 +2,6 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
-import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/api_client.dart';
 import 'catat_pengambilan_page.dart';
@@ -44,18 +42,7 @@ class _RuteTpsPageState extends State<RuteTpsPage> {
 
   Future<void> fetchTpsList() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final token = prefs.getString('token');
-
-      final url = Uri.parse('${ApiClient.baseUrl}/petugas/tps');
-      final response = await http.get(
-        url,
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-          if (token != null) 'Authorization': 'Bearer $token',
-        },
-      );
+      final response = await ApiClient.get('/petugas/tps');
 
       if (response.statusCode == 200) {
         final resData = json.decode(response.body);

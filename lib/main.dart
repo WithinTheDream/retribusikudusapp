@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'core/api_client.dart';
 import 'screens/splash_screen.dart';
 import 'services/fcm_service.dart';
 
@@ -15,6 +16,7 @@ class MyApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Retribusi Sampah Kudus',
+      navigatorKey: ApiClient.navigatorKey,
       scaffoldMessengerKey: FcmService.messengerKey,
       debugShowCheckedModeBanner: false,
       theme: ThemeData(

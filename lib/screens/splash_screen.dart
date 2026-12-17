@@ -19,17 +19,14 @@ class _SplashScreenState extends State<SplashScreen> {
   }
 
   Future<void> _checkAuth() async {
-    // Beri sedikit jeda agar transisi splash terasa halus
-    await Future.delayed(const Duration(milliseconds: 1000));
-
+    await Future.delayed(const Duration(milliseconds: 800));
     if (!mounted) return;
 
-    final loggedIn = await AuthService.isLoggedIn();
-
+    final isValid = await AuthService.validateSession();
     if (!mounted) return;
 
-    if (loggedIn) {
-      final role = await AuthService.getRole();
+    if (isValid) {
+      final role = (await AuthService.getRole() ?? '').toLowerCase();
       if (!mounted) return;
       if (role == 'petugas') {
         Navigator.pushReplacement(

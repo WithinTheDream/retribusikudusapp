@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 import 'dart:convert';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/api_client.dart';
 import '../../utils/formatters.dart';
 
@@ -24,18 +22,7 @@ class _StatusPengajuanPageState extends State<StatusPengajuanPage> {
 
   Future<void> _fetchStatus() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final token = prefs.getString('token');
-      final url = Uri.parse('${ApiClient.baseUrl}/warga/pengajuan/status');
-
-      final response = await http.get(
-        url,
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-          if (token != null) 'Authorization': 'Bearer $token',
-        },
-      );
+      final response = await ApiClient.get('/warga/pengajuan/status');
 
       if (response.statusCode == 200) {
         final data = json.decode(response.body);

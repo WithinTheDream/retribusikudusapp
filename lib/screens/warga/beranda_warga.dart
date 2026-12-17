@@ -126,19 +126,10 @@ class _BerandaWargaState extends State<BerandaWarga> {
 
   Future<void> _fetchDashboard() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final token = prefs.getString('token');
-      final url = Uri.parse('${ApiClient.baseUrl}/warga/dashboard');
-      final response = await http
-          .get(
-            url,
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-              if (token != null) 'Authorization': 'Bearer $token',
-            },
-          )
-          .timeout(const Duration(seconds: 8));
+      final response = await ApiClient.get(
+        '/warga/dashboard',
+        timeout: const Duration(seconds: 8),
+      );
 
       if (response.statusCode == 200) {
         final data = json.decode(response.body);
@@ -454,13 +445,15 @@ class _BerandaWargaState extends State<BerandaWarga> {
                   profil?['qr_code']?.toString() ??
                   '';
               if (qr.isNotEmpty) {
+                final desaRaw = profil?['nama_desa'] ??
+                    (profil?['desa'] is Map ? profil['desa']['desa'] : profil?['desa']);
                 WargaQrDialog.show(
                   context,
                   qrData: qr,
                   nama: profil?['nama_lengkap']?.toString() ?? _userName,
-                  kodeWr: profil?['kode_wajib_retribusi']?.toString() ?? '',
+                  kodeWr: (profil?['kode_wajib_retribusi'] ?? profil?['kode'])?.toString() ?? '',
                   alamat: profil?['alamat']?.toString(),
-                  desa: profil?['desa']?.toString(),
+                  desa: desaRaw?.toString(),
                   rt: profil?['rt']?.toString(),
                   rw: profil?['rw']?.toString(),
                 );
@@ -885,13 +878,16 @@ class _BerandaWargaState extends State<BerandaWarga> {
               ),
             ),
             ElevatedButton(
-              onPressed: () {
-                Navigator.push(
+              onPressed: () async {
+                final submitted = await Navigator.push(
                   context,
                   MaterialPageRoute(
                     builder: (context) => const PengajuanScreen(),
                   ),
                 );
+                if (submitted == true) {
+                  _fetchDashboard();
+                }
               },
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFFD97706),

@@ -1,7 +1,5 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/api_client.dart';
 import '../../utils/formatters.dart';
@@ -43,27 +41,17 @@ class _DetailTagihanWargaPageState extends State<DetailTagihanWargaPage> {
     setState(() => _isLoadingMidtrans = true);
 
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final token = prefs.getString('token');
-      final url = Uri.parse('${ApiClient.baseUrl}/warga/pembayaran/midtrans/snap-token');
-
-      final response = await http.post(
-        url,
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-          if (token != null) 'Authorization': 'Bearer $token',
-        },
-        body: json.encode({
-          'tagihan_id': widget.tagihan['id'],
-        }),
+      final response = await ApiClient.post(
+        '/warga/pembayaran/midtrans/snap-token',
+        body: json.encode({'tagihan_id': widget.tagihan['id']}),
       );
 
       final data = json.decode(response.body);
+      final payload = data['data'] is Map ? data['data'] as Map<String, dynamic> : data;
 
-      if (response.statusCode == 200 && data['success'] == true) {
-        final redirectUrl = data['redirect_url']?.toString();
-        _currentOrderId = data['order_id']?.toString();
+      if ((response.statusCode == 200 || response.statusCode == 201) && data['success'] == true) {
+        final redirectUrl = payload['redirect_url']?.toString();
+        _currentOrderId = payload['order_id']?.toString();
 
         if (redirectUrl != null && redirectUrl.isNotEmpty) {
           final uri = Uri.parse(redirectUrl);
@@ -79,7 +67,7 @@ class _DetailTagihanWargaPageState extends State<DetailTagihanWargaPage> {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text(data['message'] ?? 'Gagal membuat transaksi Midtrans'),
+              content: Text(data['message'] ?? 'Gagal membuat transaksi Midtrans.'),
               backgroundColor: Colors.red,
             ),
           );
@@ -89,7 +77,11 @@ class _DetailTagihanWargaPageState extends State<DetailTagihanWargaPage> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Terjadi kesalahan koneksi Midtrans: $e'),
+            content: Text(
+              ApiClient.isNetworkException(e)
+                  ? 'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.'
+                  : 'Terjadi kesalahan saat memulai pembayaran Midtrans.',
+            ),
             backgroundColor: Colors.red,
           ),
         );
@@ -135,7 +127,7 @@ class _DetailTagihanWargaPageState extends State<DetailTagihanWargaPage> {
                           style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                         ),
                         Text(
-                          'Mode Sandbox / Demo',
+                          'Verifikasi Resmi via Server Midtrans',
                           style: TextStyle(fontSize: 12, color: Colors.blueGrey),
                         ),
                       ],
@@ -159,7 +151,7 @@ class _DetailTagihanWargaPageState extends State<DetailTagihanWargaPage> {
               ElevatedButton.icon(
                 onPressed: () {
                   Navigator.pop(ctx);
-                  _konfirmasiPembayaranSelesai(simulate: false);
+                  _konfirmasiPembayaranSelesai();
                 },
                 icon: const Icon(Icons.refresh),
                 label: const Text('Cek Status Pembayaran (Midtrans)', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -186,18 +178,6 @@ class _DetailTagihanWargaPageState extends State<DetailTagihanWargaPage> {
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                   ),
                 ),
-              const SizedBox(height: 8),
-              TextButton.icon(
-                onPressed: () {
-                  Navigator.pop(ctx);
-                  _konfirmasiPembayaranSelesai(simulate: true);
-                },
-                icon: const Icon(Icons.bolt, size: 18, color: Color(0xFF059669)),
-                label: const Text(
-                  'Simulasi Bayar Berhasil (Demo PKL)',
-                  style: TextStyle(color: Color(0xFF059669), fontSize: 12, fontWeight: FontWeight.w600),
-                ),
-              ),
             ],
           ),
         );
@@ -205,32 +185,23 @@ class _DetailTagihanWargaPageState extends State<DetailTagihanWargaPage> {
     );
   }
 
-  Future<void> _konfirmasiPembayaranSelesai({bool simulate = false}) async {
+  Future<void> _konfirmasiPembayaranSelesai() async {
+    if (_currentOrderId == null || _currentOrderId!.isEmpty) return;
     setState(() => _isLoadingMidtrans = true);
 
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final token = prefs.getString('token');
-      final url = Uri.parse('${ApiClient.baseUrl}/warga/pembayaran/midtrans/finish');
-
-      final response = await http.post(
-        url,
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-          if (token != null) 'Authorization': 'Bearer $token',
-        },
+      final response = await ApiClient.post(
+        '/warga/pembayaran/midtrans/finish',
         body: json.encode({
           'tagihan_id': widget.tagihan['id'],
           'order_id': _currentOrderId,
-          'metode_pembayaran': 'midtrans_qris',
-          'simulate': simulate,
         }),
       );
 
       final data = json.decode(response.body);
+      final paid = data['data']?['paid'] == true;
 
-      if (response.statusCode == 200 && data['success'] == true) {
+      if (response.statusCode == 200 && data['success'] == true && paid) {
         setState(() {
           _isLunas = true;
           _hasPaid = true;
@@ -241,22 +212,20 @@ class _DetailTagihanWargaPageState extends State<DetailTagihanWargaPage> {
             context: context,
             builder: (c) => AlertDialog(
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              title: Row(
-                children: const [
+              title: const Row(
+                children: [
                   Icon(Icons.check_circle, color: Color(0xFF059669), size: 28),
                   SizedBox(width: 8),
                   Text('Pembayaran Berhasil!'),
                 ],
               ),
               content: const Text(
-                'Terima kasih, pembayaran retribusi sampah Anda melalui Midtrans telah terverifikasi secara resmi.',
+                'Terima kasih, pembayaran retribusi sampah Anda melalui Midtrans telah terverifikasi lunas oleh server.',
                 style: TextStyle(height: 1.4),
               ),
               actions: [
                 ElevatedButton(
-                  onPressed: () {
-                    Navigator.pop(c);
-                  },
+                  onPressed: () => Navigator.pop(c),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFF059669),
                     foregroundColor: Colors.white,
@@ -271,7 +240,7 @@ class _DetailTagihanWargaPageState extends State<DetailTagihanWargaPage> {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text(data['message'] ?? 'Konfirmasi belum diterima.'),
+              content: Text(data['message'] ?? 'Pembayaran belum terverifikasi lunas di Midtrans.'),
               backgroundColor: Colors.orange,
             ),
           );
@@ -281,7 +250,11 @@ class _DetailTagihanWargaPageState extends State<DetailTagihanWargaPage> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Gagal konfirmasi status: $e'),
+            content: Text(
+              ApiClient.isNetworkException(e)
+                  ? 'Koneksi jaringan tidak tersedia.'
+                  : 'Gagal memeriksa status pembayaran.',
+            ),
             backgroundColor: Colors.red,
           ),
         );
@@ -301,9 +274,11 @@ class _DetailTagihanWargaPageState extends State<DetailTagihanWargaPage> {
     final nomorTagihan = widget.tagihan['nomor_tagihan'] ?? 'INV-${widget.tagihan['id']}';
 
     return PopScope(
-      canPop: true,
+      canPop: false,
       onPopInvokedWithResult: (didPop, result) {
-        // Did pop handled by system
+        if (!didPop) {
+          Navigator.pop(context, _hasPaid);
+        }
       },
       child: Scaffold(
         backgroundColor: const Color(0xFFF8FAFC),

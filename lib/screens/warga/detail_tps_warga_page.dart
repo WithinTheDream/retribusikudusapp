@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class DetailTpsWargaPage extends StatefulWidget {
@@ -113,18 +114,11 @@ class _DetailTpsWargaPageState extends State<DetailTpsWargaPage> {
                   border: Border.all(color: const Color(0xFFE2E8F0)),
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: Image.network(
-                  'https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${Uri.encodeComponent(qrCode)}',
-                  width: 220,
-                  height: 220,
-                  errorBuilder: (_, _, _) => const SizedBox(
-                    width: 220,
-                    height: 220,
-                    child: Center(
-                      child: Icon(Icons.qr_code_2,
-                          size: 120, color: Color(0xFF94A3B8)),
-                    ),
-                  ),
+                child: QrImageView(
+                  data: qrCode,
+                  version: QrVersions.auto,
+                  size: 220,
+                  backgroundColor: Colors.white,
                 ),
               ),
               const SizedBox(height: 16),
@@ -206,18 +200,11 @@ class _DetailTpsWargaPageState extends State<DetailTpsWargaPage> {
           children: [
             ClipRRect(
               borderRadius: BorderRadius.circular(8),
-              child: Image.network(
-                'https://api.qrserver.com/v1/create-qr-code/?size=80x80&data=${Uri.encodeComponent(qrCode)}',
-                width: 65,
-                height: 65,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => Container(
-                  width: 65,
-                  height: 65,
-                  color: const Color(0xFFF1F5F9),
-                  child: const Icon(Icons.qr_code_2,
-                      size: 36, color: Color(0xFF94A3B8)),
-                ),
+              child: QrImageView(
+                data: qrCode,
+                version: QrVersions.auto,
+                size: 65,
+                backgroundColor: Colors.white,
               ),
             ),
             const SizedBox(width: 14),

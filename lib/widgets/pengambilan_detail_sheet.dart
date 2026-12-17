@@ -28,11 +28,7 @@ class PengambilanDetailSheet extends StatelessWidget {
   }
 
   String? _resolveImageUrl(String? raw) {
-    if (raw == null || raw.trim().isEmpty) return null;
-    if (raw.startsWith('http://') || raw.startsWith('https://')) return raw;
-    final base = ApiClient.baseUrl.replaceAll('/api', '');
-    final cleanPath = raw.startsWith('/') ? raw.substring(1) : raw;
-    return '$base/storage/$cleanPath';
+    return ApiClient.resolveStorageUrl(raw);
   }
 
   @override
@@ -42,8 +38,8 @@ class PengambilanDetailSheet extends StatelessWidget {
     final pesan = statusSiklus['pesan']?.toString() ?? '';
     final terakhirDiambilTeks = statusSiklus['terakhir_diambil_teks']?.toString();
     final jadwalBerikutnyaTeks = statusSiklus['jadwal_berikutnya_teks']?.toString();
-    final sisaHari = (statusSiklus['sisa_hari'] ?? 0) as int;
-    final sisaMenit = (statusSiklus['sisa_menit'] ?? 0) as int;
+    final sisaHari = ((statusSiklus['sisa_hari'] ?? 0) as num).toInt();
+    final sisaMenit = ((statusSiklus['sisa_menit'] ?? 0) as num).toInt();
     final progres = ((statusSiklus['progres_persen'] ?? 0) as num).toDouble();
 
     final Map<String, dynamic>? pengambilanTerakhir =

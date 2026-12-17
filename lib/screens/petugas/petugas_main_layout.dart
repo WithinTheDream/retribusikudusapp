@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'dashboard_petugas.dart';
-import 'rute_tps_page.dart';
-import 'rekap_setoran_page.dart';
-import '../profile/profile_page.dart';
+import '../../services/auth_service.dart';
 import '../../utils/database_helper.dart';
+import '../profile/profile_page.dart';
+import 'dashboard_petugas.dart';
+import 'rekap_setoran_page.dart';
+import 'rute_tps_page.dart';
 
 class PetugasMainLayout extends StatefulWidget {
   const PetugasMainLayout({super.key});
@@ -16,11 +16,11 @@ class PetugasMainLayout extends StatefulWidget {
 class _PetugasMainLayoutState extends State<PetugasMainLayout> {
   int _selectedIndex = 0;
 
-  final List<Widget> _pages = [
-    const DashboardPetugas(),
-    const RuteTpsPage(),
-    const RekapSetoranPage(),
-    const ProfilePage(),
+  final List<Widget> _pages = const [
+    DashboardPetugas(),
+    RuteTpsPage(),
+    RekapSetoranPage(),
+    ProfilePage(),
   ];
 
   @override
@@ -30,23 +30,42 @@ class _PetugasMainLayoutState extends State<PetugasMainLayout> {
   }
 
   Future<void> _triggerAutoSync() async {
-    final prefs = await SharedPreferences.getInstance();
-    final token = prefs.getString('token');
-    if (token != null) {
-      final synced = await DatabaseHelper().syncAllPending(token);
-      if (synced > 0 && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('✓ Berhasil menyinkronkan $synced pembayaran offline ke server'),
-            backgroundColor: const Color(0xFF059669),
-            duration: const Duration(seconds: 3),
+    final token = await AuthService.getToken();
+    final userId = await AuthService.getUserId();
+    if (token == null || userId == null) return;
+
+    final summary = await DatabaseHelper().syncAllPending(
+      token: token,
+      userId: userId,
+    );
+
+    if (!mounted || summary.unauthorized) return;
+
+    if (summary.synced > 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '✓ Berhasil menyinkronkan ${summary.synced} pembayaran offline ke server.',
           ),
-        );
-      }
+          backgroundColor: const Color(0xFF059669),
+          duration: const Duration(seconds: 3),
+        ),
+      );
+    } else if (summary.requiresAttention > 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '⚠ ${summary.requiresAttention} transaksi offline membutuhkan perhatian.',
+          ),
+          backgroundColor: const Color(0xFFD97706),
+          duration: const Duration(seconds: 4),
+        ),
+      );
     }
   }
 
   void _onItemTapped(int index) {
+    if (index == _selectedIndex) return;
     setState(() {
       _selectedIndex = index;
     });
@@ -56,7 +75,10 @@ class _PetugasMainLayoutState extends State<PetugasMainLayout> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: _pages[_selectedIndex],
+      body: IndexedStack(
+        index: _selectedIndex,
+        children: _pages,
+      ),
       bottomNavigationBar: BottomNavigationBar(
         type: BottomNavigationBarType.fixed,
         currentIndex: _selectedIndex,

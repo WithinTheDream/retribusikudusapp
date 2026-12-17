@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 import 'dart:convert';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'detail_tagihan_warga_page.dart';
 import 'pengajuan_screen.dart';
 import 'detail_tps_warga_page.dart';
@@ -44,18 +43,7 @@ class _DashboardWargaState extends State<DashboardWarga> {
 
   Future<void> fetchDashboard() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final token = prefs.getString('token');
-
-      final url = Uri.parse('${ApiClient.baseUrl}/warga/dashboard');
-      final response = await http.get(
-        url,
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-          if (token != null) 'Authorization': 'Bearer $token',
-        },
-      );
+      final response = await ApiClient.get('/warga/dashboard');
 
       if (response.statusCode == 200) {
         final data = json.decode(response.body);
@@ -1289,20 +1277,14 @@ class _DashboardWargaState extends State<DashboardWarga> {
         ),
         child: Row(
           children: [
-            // QR Preview (dari API)
+            // QR Preview (render lokal offline-safe via qr_flutter)
             ClipRRect(
               borderRadius: BorderRadius.circular(8),
-              child: Image.network(
-                'https://api.qrserver.com/v1/create-qr-code/?size=80x80&data=${Uri.encodeComponent(qrCode)}',
-                width: 72,
-                height: 72,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => Container(
-                  width: 72,
-                  height: 72,
-                  color: const Color(0xFFF1F5F9),
-                  child: const Icon(Icons.qr_code_2, size: 40, color: Color(0xFF94A3B8)),
-                ),
+              child: QrImageView(
+                data: qrCode,
+                version: QrVersions.auto,
+                size: 72,
+                backgroundColor: Colors.white,
               ),
             ),
             const SizedBox(width: 14),
@@ -1387,15 +1369,11 @@ class _DashboardWargaState extends State<DashboardWarga> {
                   border: Border.all(color: const Color(0xFFE2E8F0)),
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: Image.network(
-                  'https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${Uri.encodeComponent(qrCode)}',
-                  width: 220,
-                  height: 220,
-                  errorBuilder: (_, _, _) => const SizedBox(
-                    width: 220,
-                    height: 220,
-                    child: Center(child: Icon(Icons.qr_code_2, size: 120, color: Color(0xFF94A3B8))),
-                  ),
+                child: QrImageView(
+                  data: qrCode,
+                  version: QrVersions.auto,
+                  size: 220,
+                  backgroundColor: Colors.white,
                 ),
               ),
               const SizedBox(height: 16),

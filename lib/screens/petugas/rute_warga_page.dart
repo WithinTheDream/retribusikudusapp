@@ -1,7 +1,5 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/api_client.dart';
 import 'catat_pengambilan_page.dart';
 import 'scan_tps_page.dart';
@@ -43,22 +41,12 @@ class _RuteWargaPageState extends State<RuteWargaPage> {
   Future<void> fetchWargaList() async {
     setState(() => _isLoading = true);
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final token = prefs.getString('token');
-
-      String urlStr = '${ApiClient.baseUrl}/petugas/rute-warga';
+      String path = '/petugas/rute-warga';
       if (widget.tps != null && widget.tps!['id'] != null) {
-        urlStr += '?tps_id=${widget.tps!['id']}';
+        path += '?tps_id=${widget.tps!['id']}';
       }
 
-      final response = await http.get(
-        Uri.parse(urlStr),
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-          if (token != null) 'Authorization': 'Bearer $token',
-        },
-      );
+      final response = await ApiClient.get(path);
 
       if (response.statusCode == 200) {
         final resData = json.decode(response.body);
@@ -536,8 +524,8 @@ class _RuteWargaPageState extends State<RuteWargaPage> {
                           Expanded(
                             child: Text(
                               isSelesai
-                                  ? 'Siklus berikutnya: ${statusPengambilan['jadwal_berikutnya_teks']} (${statusPengambilan['sisa_hari'] > 0 ? '${statusPengambilan['sisa_hari']} hari lagi' : '${statusPengambilan['sisa_menit']} mnt lagi'})'
-                                  : 'Terakhir diambil: ${statusPengambilan['terakhir_diambil_teks'] ?? 'Belum ada data'}',
+                                  ? 'Siklus berikutnya: ${statusPengambilan['jadwal_berikutnya_teks'] ?? statusPengambilan['jadwal_berikutnya'] ?? '-'} (${((statusPengambilan['sisa_hari'] ?? 0) as num).toInt() > 0 ? '${((statusPengambilan['sisa_hari'] ?? 0) as num).toInt()} hari lagi' : '${((statusPengambilan['sisa_menit'] ?? 0) as num).toInt()} mnt lagi'})'
+                                  : 'Terakhir diambil: ${statusPengambilan['terakhir_diambil_teks'] ?? statusPengambilan['terakhir_diambil'] ?? 'Belum ada data'}',
                               style: const TextStyle(
                                 fontSize: 11,
                                 color: Color(0xFF475569),
